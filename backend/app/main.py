@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session as DbSession
 from .db import SessionLocal, get_db
 from .models import Event, Finding, FindingEvent, Investigation, Session, User, now
 from .processing import process_investigation
+from .timeline import build_timeline
 
 UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", "./uploads"))
 ORIGIN = os.getenv("APP_ORIGIN", "http://localhost:5173")
@@ -338,6 +339,19 @@ def investigation(inv_id: uuid.UUID, user: Auth, db: DB):
         "distinct_source_ips": ips,
         "flagged_event_count": flagged,
     }
+
+
+@app.get("/api/investigations/{inv_id}/timeline")
+def timeline(inv_id: uuid.UUID, user: Auth, db: DB):
+    ready(owned(db, inv_id, user))
+    # EXISTS counts each flagged event once, even if it supports many findings.
+    has_finding = exists().where(FindingEvent.event_id == Event.id)
+    rows = db.execute(
+        select(Event.occurred_at, has_finding)
+        .where(Event.investigation_id == inv_id)
+        .order_by(Event.occurred_at)
+    )
+    return build_timeline([(occurred_at, flagged) for occurred_at, flagged in rows])
 
 
 def serialize_events(db, rows):

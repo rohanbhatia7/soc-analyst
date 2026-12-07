@@ -10,8 +10,10 @@ import {
   type Page,
   type User,
   type Session,
+  type TimelineBucket,
 } from "./api";
 import { FindingLabels, Findings } from "./Findings";
+import { Timeline } from "./Timeline";
 import "./style.css";
 
 const formatTime = (value: string | null) =>
@@ -206,6 +208,23 @@ function App() {
     const heading = document.getElementById("events-heading");
     heading?.focus({ preventScroll: true });
     heading?.scrollIntoView({ block: "start" });
+  }
+
+  function applyTimeWindow(bucket?: TimelineBucket) {
+    const range = {
+      from: bucket ? bucket.start.slice(0, -1) : "",
+      to: bucket ? bucket.end.slice(0, -1) : "",
+    };
+    setFilters((current) => ({ ...current, ...range }));
+    setApplied((current) => ({ ...current, ...range }));
+    setEventPage(1);
+    setActiveEvent(null);
+    setError("");
+    if (bucket) {
+      const heading = document.getElementById("events-heading");
+      heading?.focus({ preventScroll: true });
+      heading?.scrollIntoView({ block: "start" });
+    }
   }
 
   async function login(e: FormEvent) {
@@ -600,6 +619,15 @@ function App() {
                         </>
                       )}
                     </section>
+                    <Timeline
+                      key={detail.id}
+                      investigationId={detail.id}
+                      aiStatus={detail.ai_status}
+                      range={applied}
+                      onSelect={applyTimeWindow}
+                      onClear={() => applyTimeWindow()}
+                      onError={fail}
+                    />
                     <Findings
                       key={detail.id}
                       investigationId={detail.id}
@@ -615,6 +643,17 @@ function App() {
                         </h2>
                         <span className="muted small">UTC timestamps</span>
                       </div>
+                      {(applied.from || applied.to) && (
+                        <div className="timeline-selection">
+                          <span className="small">Time filter applied</span>
+                          <button
+                            className="secondary"
+                            onClick={() => applyTimeWindow()}
+                          >
+                            Clear time filter
+                          </button>
+                        </div>
+                      )}
                       {evidence && (
                         <div className="evidence-selection">
                           <span>
@@ -687,6 +726,7 @@ function App() {
                           From (UTC)
                           <input
                             type="datetime-local"
+                            step="1"
                             value={filters.from}
                             onChange={(e) =>
                               setFilters({ ...filters, from: e.target.value })
@@ -697,6 +737,7 @@ function App() {
                           To (UTC, exclusive)
                           <input
                             type="datetime-local"
+                            step="1"
                             value={filters.to}
                             onChange={(e) =>
                               setFilters({ ...filters, to: e.target.value })

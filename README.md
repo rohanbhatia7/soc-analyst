@@ -1,7 +1,7 @@
 # SOC Analyst
 
 A Tenex assessment prototype for investigating NGINX access logs. Upload a log
-to browse events and inspect rule findings. An optional local AI model can add
+to browse an activity timeline and inspect rule findings. An optional local AI model can add
 a summary and evidence-linked findings. See [spec.md](spec.md) for the full design.
 
 ## Quick start
@@ -20,8 +20,9 @@ several gigabytes, including the local AI model. Wait for the ready message.
 3. Download **Sample with a finding** from the upload panel and upload it.
    Check **Run local AI assessment** if you want an AI summary for that file.
    Every upload runs the detection rules.
-4. Click **View evidence** on a finding, then select a timestamp to see the
-   original log line.
+4. Select a bar on the **Activity timeline** to filter the events by time.
+   Click **View evidence** on a finding to see its supporting events, or select an
+   event timestamp to read the original log line.
 
 Use `docker compose --profile ai down` to stop the app. Your investigations and
 downloaded model are kept. Run `./start.sh` to start it again.
@@ -75,7 +76,7 @@ remain in the demo database.
 Implemented endpoints: `/api/auth/login`, `/api/auth/logout`, `/api/auth/me`,
 `/api/investigations` (GET/POST), `/api/investigations/{id}`,
 `/api/investigations/{id}/events`, the nested event detail route, and
-`/api/investigations/{id}/findings`. No health or
+`/api/investigations/{id}/findings`, and `/api/investigations/{id}/timeline`. No health or
 parse-errors endpoint. Parse warnings are included in investigation detail.
 
 For curl POST requests, supply `Origin: http://localhost:5173` and use a cookie jar.

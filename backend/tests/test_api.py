@@ -4,7 +4,7 @@ from pathlib import Path
 
 from app.db import SessionLocal
 from app.main import PASSWORDS, UPLOAD_DIR
-from app.models import Event, Investigation, Session, User, now
+from app.models import Event, Finding, FindingEvent, Investigation, Session, User, now
 from sqlalchemy import select
 
 SAMPLE = Path("../frontend/public/examples/access.log").read_bytes()
@@ -280,3 +280,62 @@ def test_benign_upload_has_no_findings(authenticated):
     assert response.status_code == 200
     assert response.json()["items"] == []
     assert authenticated.get(base).json()["flagged_event_count"] == 0
+
+
+def test_timeline_matches_event_filters_and_counts_each_flag_once(authenticated):
+    inv_id = upload(authenticated).json()["investigation"]["id"]
+    base = f"/api/investigations/{inv_id}"
+    with SessionLocal() as db:
+        event = db.scalar(
+            select(Event).where(
+                Event.investigation_id == uuid.UUID(inv_id), Event.line_number == 4
+            )
+        )
+        extra = Finding(
+            investigation_id=event.investigation_id,
+            source="ai",
+            title="Additional evidence",
+            severity="low",
+            confidence=0.6,
+            explanation="Second interpretation of a flagged request.",
+        )
+        db.add(extra)
+        db.flush()
+        db.add(FindingEvent(finding_id=extra.id, event_id=event.id))
+        db.commit()
+
+    response = authenticated.get(base + "/timeline")
+    assert response.status_code == 200, response.text
+    chart = response.json()
+    assert chart["bucket_seconds"] == 60
+    buckets = chart["buckets"]
+    assert [bucket["event_count"] for bucket in buckets] == [2, 1, 0, 2, 1]
+    assert [bucket["flagged_event_count"] for bucket in buckets] == [0, 0, 0, 2, 0]
+    for bucket in buckets:
+        window = {"from": bucket["start"], "to": bucket["end"]}
+        events = authenticated.get(base + "/events", params=window).json()
+        assert events["total"] == bucket["event_count"]
+        assert (
+            sum(bool(event["findings"]) for event in events["items"])
+            == bucket["flagged_event_count"]
+        )
+
+
+def test_timeline_rejects_unready_and_foreign_investigations(authenticated):
+    pending = upload(authenticated, b"not nginx\n").json()["investigation"]["id"]
+    path = f"/api/investigations/{pending}/timeline"
+    assert authenticated.get(path).status_code == 409
+
+    with SessionLocal() as db:
+        db.add(
+            User(
+                email="second-user@example.com",
+                password_hash=PASSWORDS.hash("other-password"),
+            )
+        )
+        db.commit()
+    authenticated.post(
+        "/api/auth/login",
+        json={"email": "second-user@example.com", "password": "other-password"},
+    )
+    assert authenticated.get(path).status_code == 404

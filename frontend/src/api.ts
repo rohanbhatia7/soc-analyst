@@ -50,6 +50,16 @@ export type LogEvent = {
   raw_line: string;
   findings: FindingRef[];
 };
+export type TimelineBucket = {
+  start: string;
+  end: string;
+  event_count: number;
+  flagged_event_count: number;
+};
+export type TimelineData = {
+  bucket_seconds: number;
+  buckets: TimelineBucket[];
+};
 export type Page<T> = {
   items: T[];
   total: number;
