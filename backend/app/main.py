@@ -20,7 +20,7 @@ from fastapi import (
     Response,
 )
 from pydantic import BaseModel, Field
-from sqlalchemy import exists, func, select
+from sqlalchemy import case, exists, func, select
 from sqlalchemy.orm import Session as DbSession
 
 from .db import SessionLocal, get_db
@@ -426,3 +426,53 @@ def event_detail(inv_id: uuid.UUID, event_id: uuid.UUID, user: Auth, db: DB):
     if not event or event.investigation_id != inv_id:
         raise HTTPException(404, "Event not found.")
     return serialize_events(db, [event])[0]
+
+
+@app.get("/api/investigations/{inv_id}/findings")
+def findings(
+    inv_id: uuid.UUID,
+    user: Auth,
+    db: DB,
+    page: PageNumber = 1,
+    page_size: PageSize = 50,
+):
+    ready(owned(db, inv_id, user))
+    owned_findings = Finding.investigation_id == inv_id
+    total = db.scalar(select(func.count(Finding.id)).where(owned_findings))
+    severity_order = case(
+        {"critical": 0, "high": 1, "medium": 2, "low": 3}, value=Finding.severity
+    )
+    rows = db.execute(
+        select(
+            Finding,
+            func.min(Event.occurred_at),
+            func.max(Event.occurred_at),
+            func.count(Event.id),
+        )
+        .join(FindingEvent, FindingEvent.finding_id == Finding.id)
+        .join(
+            Event,
+            (Event.id == FindingEvent.event_id)
+            & (Event.investigation_id == Finding.investigation_id),
+        )
+        .where(owned_findings)
+        .group_by(Finding.id)
+        .order_by(severity_order, Finding.confidence.desc(), Finding.id)
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    items = [
+        {
+            "id": str(finding.id),
+            "source": finding.source,
+            "title": finding.title,
+            "severity": finding.severity,
+            "confidence": finding.confidence,
+            "explanation": finding.explanation,
+            "first_event_at": stamp(first),
+            "last_event_at": stamp(last),
+            "evidence_count": count,
+        }
+        for finding, first, last, count in rows
+    ]
+    return paginate(items, total, page, page_size)

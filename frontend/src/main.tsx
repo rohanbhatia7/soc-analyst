@@ -4,11 +4,13 @@ import {
   api,
   ApiError,
   type Detail,
+  type Finding,
   type Investigation,
   type LogEvent,
   type Page,
   type User,
 } from "./api";
+import { FindingLabels, Findings } from "./Findings";
 import "./style.css";
 
 const formatTime = (value: string | null) =>
@@ -18,6 +20,15 @@ const formatTime = (value: string | null) =>
         hour12: false,
       }) + " UTC"
     : "—";
+const emptyFilters = {
+  source_ip: "",
+  status_code: "",
+  request_target: "",
+  from: "",
+  to: "",
+  flagged: "",
+};
+
 function App() {
   const [user, setUser] = useState<User | null>(null);
   const [checking, setChecking] = useState(true);
@@ -33,13 +44,8 @@ function App() {
   const [eventPage, setEventPage] = useState(1);
   const [eventError, setEventError] = useState(false);
   const [activeEvent, setActiveEvent] = useState<LogEvent | null>(null);
-  const [filters, setFilters] = useState({
-    source_ip: "",
-    status_code: "",
-    request_target: "",
-    from: "",
-    to: "",
-  });
+  const [filters, setFilters] = useState(emptyFilters);
+  const [evidence, setEvidence] = useState<Finding | null>(null);
   const [applied, setApplied] = useState(filters);
   const [file, setFile] = useState<File | null>(null);
   const [fileKey, setFileKey] = useState(0);
@@ -131,6 +137,7 @@ function App() {
             ? new Date(value + "Z").toISOString()
             : value,
         );
+    if (evidence) params.set("finding_id", evidence.id);
     api<Page<LogEvent>>(`/investigations/${selected}/events?${params}`)
       .then((r) => {
         if (alive) setEvents(r);
@@ -151,26 +158,42 @@ function App() {
     user,
     eventPage,
     applied,
+    evidence,
     fail,
   ]);
 
-  const open = (id: string) => {
-    setSelected(id);
-    setDetail(null);
+  function resetEventView() {
     setEvents(null);
     setEventPage(1);
     setActiveEvent(null);
+    setFilters(emptyFilters);
+    setApplied(emptyFilters);
     setError("");
-    const empty = {
-      source_ip: "",
-      status_code: "",
-      request_target: "",
-      from: "",
-      to: "",
-    };
-    setFilters(empty);
-    setApplied(empty);
-  };
+  }
+
+  function open(id: string) {
+    if (id === selected && detail) return;
+    setSelected(id);
+    setDetail(null);
+    setEvidence(null);
+    resetEventView();
+  }
+
+  function showEvidence(finding: Finding) {
+    if (
+      evidence?.id !== finding.id ||
+      eventError ||
+      applied !== emptyFilters ||
+      eventPage !== 1
+    ) {
+      resetEventView();
+      setEvidence({ ...finding });
+    }
+    const heading = document.getElementById("events-heading");
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: "start" });
+  }
+
   async function login(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -354,7 +377,10 @@ function App() {
                 </button>
               </form>
               <a className="sample" href="/examples/access.log" download>
-                ↓ Download example log
+                ↓ Download sample with a finding
+              </a>
+              <a className="sample" href="/examples/benign.log" download>
+                ↓ Download benign sample
               </a>
             </section>
             <section className="panel">
@@ -459,6 +485,12 @@ function App() {
                   )}
                   <div className="metrics">
                     <div>
+                      <span>Flagged events</span>
+                      <strong>
+                        {detail.flagged_event_count.toLocaleString()}
+                      </strong>
+                    </div>
+                    <div>
                       <span>Events</span>
                       <strong>{detail.event_count.toLocaleString()}</strong>
                     </div>
@@ -497,211 +529,271 @@ function App() {
                   )}
                 </section>
                 {detail.results_ready && (
-                  <section className="panel">
-                    <div className="section-heading">
-                      <h2>Recorded events</h2>
-                      <span className="muted small">UTC timestamps</span>
-                    </div>
-                    <form
-                      className="filters"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        setError("");
-                        setEventPage(1);
-                        setApplied({ ...filters });
-                        setActiveEvent(null);
-                      }}
-                    >
-                      <label>
-                        Source IP
-                        <input
-                          placeholder="Any IP"
-                          value={filters.source_ip}
-                          onChange={(e) =>
-                            setFilters({
-                              ...filters,
-                              source_ip: e.target.value,
-                            })
-                          }
-                        />
-                      </label>
-                      <label>
-                        HTTP status
-                        <input
-                          type="number"
-                          min="100"
-                          max="599"
-                          placeholder="Any status"
-                          value={filters.status_code}
-                          onChange={(e) =>
-                            setFilters({
-                              ...filters,
-                              status_code: e.target.value,
-                            })
-                          }
-                        />
-                      </label>
-                      <label>
-                        Request target
-                        <input
-                          placeholder="Path contains…"
-                          value={filters.request_target}
-                          onChange={(e) =>
-                            setFilters({
-                              ...filters,
-                              request_target: e.target.value,
-                            })
-                          }
-                        />
-                      </label>
-                      <label>
-                        From (UTC)
-                        <input
-                          type="datetime-local"
-                          value={filters.from}
-                          onChange={(e) =>
-                            setFilters({ ...filters, from: e.target.value })
-                          }
-                        />
-                      </label>
-                      <label>
-                        To (UTC, exclusive)
-                        <input
-                          type="datetime-local"
-                          value={filters.to}
-                          onChange={(e) =>
-                            setFilters({ ...filters, to: e.target.value })
-                          }
-                        />
-                      </label>
-                      <button className="secondary">Apply filters</button>
-                    </form>
-                    {!events ? (
-                      <p role="status">
-                        {eventError
-                          ? "Unable to load events. Adjust the filters and apply again."
-                          : "Loading events…"}
-                      </p>
-                    ) : (
-                      <>
-                        <p className="muted small">
-                          {events.total.toLocaleString()} matching events ·
-                          select a row to inspect the original line
-                        </p>
-                        <div className="table-wrap">
-                          <table>
-                            <thead>
-                              <tr>
-                                <th>Time (UTC)</th>
-                                <th>Source IP</th>
-                                <th>Request</th>
-                                <th>Status</th>
-                                <th>Bytes</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {events.items.map((ev) => (
-                                <tr
-                                  key={ev.id}
-                                  className={
-                                    activeEvent?.id === ev.id
-                                      ? "active-row"
-                                      : ""
-                                  }
-                                >
-                                  <td>
-                                    <button
-                                      className="event-link"
-                                      onClick={() => setActiveEvent(ev)}
-                                      aria-label={`Inspect line ${ev.line_number}`}
-                                    >
-                                      {formatTime(ev.occurred_at).replace(
-                                        " UTC",
-                                        "",
-                                      )}
-                                    </button>
-                                  </td>
-                                  <td className="mono">{ev.source_ip}</td>
-                                  <td
-                                    className="target"
-                                    title={ev.request_target || "—"}
-                                  >
-                                    <span className="method">
-                                      {ev.method || "—"}
-                                    </span>{" "}
-                                    {ev.request_target || "—"}
-                                  </td>
-                                  <td>
-                                    <span
-                                      className={`http-status ${ev.status_code >= 400 ? "http-error" : ""}`}
-                                    >
-                                      {ev.status_code}
-                                    </span>
-                                  </td>
-                                  <td>
-                                    {ev.response_bytes?.toLocaleString() ?? "—"}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                          {events.items.length === 0 && (
-                            <p className="muted no-events">
-                              No events match these filters.
-                            </p>
-                          )}
-                        </div>
-                        <nav className="pager" aria-label="Event pages">
-                          <button
-                            className="secondary"
-                            disabled={eventPage === 1}
-                            onClick={() => {
-                              setEventPage((p) => p - 1);
-                              setActiveEvent(null);
-                            }}
-                          >
-                            Previous
-                          </button>
+                  <>
+                    <Findings
+                      key={detail.id}
+                      investigationId={detail.id}
+                      selectedId={evidence?.id}
+                      onSelect={showEvidence}
+                      onError={fail}
+                    />
+                    <section className="panel" aria-labelledby="events-heading">
+                      <div className="section-heading">
+                        <h2 id="events-heading" tabIndex={-1}>
+                          Recorded events
+                        </h2>
+                        <span className="muted small">UTC timestamps</span>
+                      </div>
+                      {evidence && (
+                        <div className="evidence-selection">
                           <span>
-                            Page {eventPage} of{" "}
-                            {Math.max(1, Math.ceil(events.total / 25))}
+                            Evidence for <strong>{evidence.title}</strong>
                           </span>
                           <button
                             className="secondary"
-                            disabled={eventPage * 25 >= events.total}
                             onClick={() => {
-                              setEventPage((p) => p + 1);
-                              setActiveEvent(null);
+                              setEvidence(null);
+                              resetEventView();
                             }}
                           >
-                            Next
-                          </button>
-                        </nav>
-                      </>
-                    )}
-                    {activeEvent && (
-                      <section
-                        className="event-detail"
-                        aria-label="Event detail"
-                      >
-                        <div className="section-heading">
-                          <h3>
-                            Original event · line {activeEvent.line_number}
-                          </h3>
-                          <button
-                            className="secondary"
-                            onClick={() => setActiveEvent(null)}
-                          >
-                            Close
+                            Show all events
                           </button>
                         </div>
-                        <p className="muted small">
-                          User agent: {activeEvent.user_agent || "—"}
+                      )}
+                      <form
+                        className="filters"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          setError("");
+                          setEventPage(1);
+                          setApplied({ ...filters });
+                          setActiveEvent(null);
+                        }}
+                      >
+                        <label>
+                          Source IP
+                          <input
+                            placeholder="Any IP"
+                            value={filters.source_ip}
+                            onChange={(e) =>
+                              setFilters({
+                                ...filters,
+                                source_ip: e.target.value,
+                              })
+                            }
+                          />
+                        </label>
+                        <label>
+                          HTTP status
+                          <input
+                            type="number"
+                            min="100"
+                            max="599"
+                            placeholder="Any status"
+                            value={filters.status_code}
+                            onChange={(e) =>
+                              setFilters({
+                                ...filters,
+                                status_code: e.target.value,
+                              })
+                            }
+                          />
+                        </label>
+                        <label>
+                          Request target
+                          <input
+                            placeholder="Path contains…"
+                            value={filters.request_target}
+                            onChange={(e) =>
+                              setFilters({
+                                ...filters,
+                                request_target: e.target.value,
+                              })
+                            }
+                          />
+                        </label>
+                        <label>
+                          From (UTC)
+                          <input
+                            type="datetime-local"
+                            value={filters.from}
+                            onChange={(e) =>
+                              setFilters({ ...filters, from: e.target.value })
+                            }
+                          />
+                        </label>
+                        <label>
+                          To (UTC, exclusive)
+                          <input
+                            type="datetime-local"
+                            value={filters.to}
+                            onChange={(e) =>
+                              setFilters({ ...filters, to: e.target.value })
+                            }
+                          />
+                        </label>
+                        <label>
+                          Finding status
+                          <select
+                            value={filters.flagged}
+                            onChange={(e) =>
+                              setFilters({
+                                ...filters,
+                                flagged: e.target.value,
+                              })
+                            }
+                          >
+                            <option value="">All events</option>
+                            <option value="true">Flagged only</option>
+                            <option value="false">Unflagged only</option>
+                          </select>
+                        </label>
+                        <button className="secondary">Apply filters</button>
+                      </form>
+                      {!events ? (
+                        <p role="status">
+                          {eventError
+                            ? "Unable to load events. Adjust the filters and apply again."
+                            : "Loading events…"}
                         </p>
-                        <pre>{activeEvent.raw_line}</pre>
-                      </section>
-                    )}
-                  </section>
+                      ) : (
+                        <>
+                          <p className="muted small">
+                            {events.total.toLocaleString()} matching events ·
+                            select a row to inspect the original line
+                          </p>
+                          <div className="table-wrap">
+                            <table>
+                              <thead>
+                                <tr>
+                                  <th>Time (UTC)</th>
+                                  <th>Source IP</th>
+                                  <th>Request</th>
+                                  <th>Status</th>
+                                  <th>Bytes</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {events.items.map((ev) => (
+                                  <tr
+                                    key={ev.id}
+                                    className={[
+                                      ev.findings.length > 0 && "flagged-row",
+                                      activeEvent?.id === ev.id && "active-row",
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" ")}
+                                  >
+                                    <td>
+                                      <button
+                                        className="event-link"
+                                        onClick={() => setActiveEvent(ev)}
+                                        aria-label={`Inspect line ${ev.line_number}`}
+                                      >
+                                        {formatTime(ev.occurred_at).replace(
+                                          " UTC",
+                                          "",
+                                        )}
+                                      </button>
+                                      {ev.findings.length > 0 && (
+                                        <span className="badge flagged-label">
+                                          Flagged
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="mono">{ev.source_ip}</td>
+                                    <td
+                                      className="target"
+                                      title={ev.request_target || "—"}
+                                    >
+                                      <span className="method">
+                                        {ev.method || "—"}
+                                      </span>{" "}
+                                      {ev.request_target || "—"}
+                                    </td>
+                                    <td>
+                                      <span
+                                        className={`http-status ${ev.status_code >= 400 ? "http-error" : ""}`}
+                                      >
+                                        {ev.status_code}
+                                      </span>
+                                    </td>
+                                    <td>
+                                      {ev.response_bytes?.toLocaleString() ??
+                                        "—"}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                            {events.items.length === 0 && (
+                              <p className="muted no-events">
+                                No events match these filters.
+                              </p>
+                            )}
+                          </div>
+                          <nav className="pager" aria-label="Event pages">
+                            <button
+                              className="secondary"
+                              disabled={eventPage === 1}
+                              onClick={() => {
+                                setEventPage((p) => p - 1);
+                                setActiveEvent(null);
+                              }}
+                            >
+                              Previous
+                            </button>
+                            <span>
+                              Page {eventPage} of{" "}
+                              {Math.max(1, Math.ceil(events.total / 25))}
+                            </span>
+                            <button
+                              className="secondary"
+                              disabled={eventPage * 25 >= events.total}
+                              onClick={() => {
+                                setEventPage((p) => p + 1);
+                                setActiveEvent(null);
+                              }}
+                            >
+                              Next
+                            </button>
+                          </nav>
+                        </>
+                      )}
+                      {activeEvent && (
+                        <section
+                          className="event-detail"
+                          aria-label="Event detail"
+                        >
+                          <div className="section-heading">
+                            <h3>
+                              Original event · line {activeEvent.line_number}
+                            </h3>
+                            <button
+                              className="secondary"
+                              onClick={() => setActiveEvent(null)}
+                            >
+                              Close
+                            </button>
+                          </div>
+                          <p className="muted small">
+                            User agent: {activeEvent.user_agent || "—"}
+                          </p>
+                          {activeEvent.findings.length > 0 && (
+                            <ul className="event-findings">
+                              {activeEvent.findings.map((finding) => (
+                                <li key={finding.id}>
+                                  <strong>{finding.title}</strong>
+                                  <FindingLabels finding={finding} />
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          <pre>{activeEvent.raw_line}</pre>
+                        </section>
+                      )}
+                    </section>
+                  </>
                 )}
               </>
             )}

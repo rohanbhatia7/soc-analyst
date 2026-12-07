@@ -5,14 +5,32 @@ full planned workflow.
 
 ## Current milestone
 
-Implemented: login/logout, six-table database schema, upload/storage of NGINX
-combined logs, background parsing, investigation list/detail, parsing warnings,
-and paginated/filterable events with original-line inspection. Session cookies
-and server-side ownership checks protect uploaded data.
+Implemented: session login, upload and parsing of NGINX combined logs, investigation
+history, event filters, and rule findings with confidence scores and links to raw
+log evidence. New uploads run the rules automatically. To apply rules to files
+uploaded before this milestone, upload them again.
 
-**Not implemented yet:** detection rules, AI assessment, findings UI, and timeline.
-The schema reserves finding tables for the next milestone. Analysis currently
-reports AI unavailable; it does not call an external model or generate findings.
+AI threat assessment and the activity timeline are still pending.
+
+## Anomaly detection
+
+Rules group events by source IP and fixed 60-second UTC windows. Path matching
+is case-sensitive and ignores query strings.
+
+| Finding | Trigger | Confidence |
+| --- | --- | --- |
+| High request volume | At least 100 requests from one IP in a window | 70% |
+| Possible path scanning | At least 20 distinct paths returning 404 from one IP in a window | 80% |
+| Sensitive path probe | One or more requests to a monitored sensitive path from one IP in a window | 80% |
+
+Scores are fixed heuristics for the strength of each signal. A burst is less
+specific because ordinary traffic can spike. Distinct 404s and sensitive paths
+provide more specific evidence of probing. The scores do not estimate the
+probability of compromise. Fixed windows can split activity across a boundary,
+and shared IP addresses can combine traffic from multiple clients.
+
+Open a finding and select **View evidence** to see the matching entries. Select
+a timestamp to inspect its original line and associated findings.
 
 ## Run with Docker Compose
 
@@ -35,7 +53,8 @@ the frontend proxy; the database and API are not exposed on host ports.
 
 Download the example from the upload panel or select
 `frontend/public/examples/access.log`. It contains six valid events and one
-intentionally malformed line. Files must be UTF-8 `.log`/`.txt`, at most 10 MiB
+intentionally malformed line. It produces one finding with two linked events.
+The benign sample produces no findings. Files must be UTF-8 `.log`/`.txt`, at most 10 MiB
 and 50,000 nonblank lines. Mixed files retain valid events and show rejected-line
 warnings. All-invalid logs create failed investigations with readable errors.
 
@@ -119,7 +138,8 @@ records the verified environment.
 
 Implemented endpoints: `/api/auth/login`, `/api/auth/logout`, `/api/auth/me`,
 `/api/investigations` (GET/POST), `/api/investigations/{id}`,
-`/api/investigations/{id}/events`, and the nested event detail route. No health or
+`/api/investigations/{id}/events`, the nested event detail route, and
+`/api/investigations/{id}/findings`. No health or
 parse-errors endpoint. Parse warnings are included in investigation detail.
 
 For curl POST requests, supply `Origin: http://localhost:5173` and use a cookie jar.

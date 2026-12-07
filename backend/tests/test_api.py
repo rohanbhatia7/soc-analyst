@@ -63,6 +63,7 @@ def test_upload_parse_filters_and_persistence(authenticated):
         detail["rejected_line_count"] == 1
         and detail["parse_errors"][0]["line_number"] == 6
     )
+    assert detail["flagged_event_count"] == 2 and detail["finding_count"] == 1
     assert "storage_key" not in detail
     result = client.get(f"/api/investigations/{id}/events?page_size=2").json()
     assert result["total"] == 6 and len(result["items"]) == 2
@@ -77,7 +78,8 @@ def test_upload_parse_filters_and_persistence(authenticated):
         ("source_ip=2001:db8::1", 1),
         ("request_target=.env", 1),
         ("request_target=%25", 0),
-        ("flagged=true", 0),
+        ("flagged=true", 2),
+        ("flagged=false", 4),
         ("page=100", 0),
     ]:
         response = client.get(f"/api/investigations/{id}/events?{query}").json()
@@ -107,7 +109,16 @@ def test_ownership(authenticated):
     client = authenticated
     first = upload(client).json()["investigation"]["id"]
     event = client.get(f"/api/investigations/{first}/events").json()["items"][0]["id"]
+    finding = client.get(f"/api/investigations/{first}/findings").json()["items"][0][
+        "id"
+    ]
     second = upload(client).json()["investigation"]["id"]
+    assert (
+        client.get(
+            f"/api/investigations/{second}/events", params={"finding_id": finding}
+        ).status_code
+        == 404
+    )
     assert client.get(f"/api/investigations/{second}/events/{event}").status_code == 404
     with SessionLocal() as db:
         db.add(
@@ -125,6 +136,7 @@ def test_ownership(authenticated):
     for path in [
         f"/investigations/{first}",
         f"/investigations/{first}/events",
+        f"/investigations/{first}/findings",
         f"/investigations/{first}/events/{event}",
     ]:
         assert client.get("/api" + path).status_code == 404
@@ -230,3 +242,41 @@ def test_restart_recovers_interrupted_work(authenticated):
                 )
                 is not None
             )
+
+
+def test_findings_link_to_persisted_evidence(authenticated):
+    base = "/api/investigations/" + upload(authenticated).json()["investigation"]["id"]
+    response = authenticated.get(base + "/findings")
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["total"] == 1
+    finding = result["items"][0]
+    assert finding["title"] == "Sensitive path probe"
+    assert finding["source"] == "rule" and finding["severity"] == "medium"
+    assert finding["confidence"] == 0.8 and finding["evidence_count"] == 2
+    assert "2 request(s)" in finding["explanation"]
+    assert finding["first_event_at"] == "2026-12-06T10:03:12Z"
+    assert finding["last_event_at"] == "2026-12-06T10:03:14Z"
+    events = authenticated.get(
+        base + "/events", params={"finding_id": finding["id"]}
+    ).json()
+    assert [event["line_number"] for event in events["items"]] == [4, 5]
+    for event in events["items"]:
+        assert event["findings"][0]["id"] == finding["id"]
+        assert event["findings"][0]["confidence"] == 0.8
+        assert event["request_target"] in event["raw_line"]
+    assert (
+        authenticated.get(base + "/findings", params={"page": 2}).json()["items"] == []
+    )
+
+
+def test_benign_upload_has_no_findings(authenticated):
+    sample = Path("../frontend/public/examples/benign.log").read_bytes()
+    base = (
+        "/api/investigations/"
+        + upload(authenticated, sample).json()["investigation"]["id"]
+    )
+    response = authenticated.get(base + "/findings")
+    assert response.status_code == 200
+    assert response.json()["items"] == []
+    assert authenticated.get(base).json()["flagged_event_count"] == 0

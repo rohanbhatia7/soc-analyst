@@ -18,6 +18,20 @@ export type Detail = Investigation & {
   first_event_at: string | null;
   last_event_at: string | null;
   distinct_source_ips: number;
+  flagged_event_count: number;
+};
+export type FindingRef = {
+  id: string;
+  title: string;
+  source: "rule" | "ai";
+  severity: "low" | "medium" | "high" | "critical";
+  confidence: number;
+};
+export type Finding = FindingRef & {
+  explanation: string;
+  first_event_at: string;
+  last_event_at: string;
+  evidence_count: number;
 };
 export type LogEvent = {
   id: string;
@@ -30,6 +44,7 @@ export type LogEvent = {
   response_bytes: number | null;
   user_agent: string | null;
   raw_line: string;
+  findings: FindingRef[];
 };
 export type Page<T> = {
   items: T[];
