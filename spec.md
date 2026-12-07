@@ -1,292 +1,533 @@
-# SOC Analyst — Application Specification
+# SOC Analyst — Functional Prototype Specification
 
-Status: Initial design; implementation choices below are proposed defaults.
+Status: Build specification for the initial prototype.
 Source: `Tenex Engineering Take Home Test.pdf`.
 
-## 1. Objective
+## 1. Objective and scope
 
-Build a full-stack application that lets an authenticated SOC analyst upload a log
-file, understand activity over time, identify suspicious behavior, and inspect the
-original evidence behind each finding.
+Build an authenticated web application where a SOC analyst uploads a log file,
+reviews an activity timeline and suspicious findings, and inspects the original
+events supporting each finding. Target the assessment's 6–8 hour scope. Prioritize
+a working, explainable application over production infrastructure.
 
-The assessment targets 6–8 hours and prioritizes functionality over production
-readiness. Implement a complete investigation workflow before adding extras.
+Terminology:
 
-## 2. Assessment requirements and deliverables
+- **Investigation:** one uploaded file and its analysis.
+- **Event:** one valid log line, parsed into structured fields.
+- **Finding:** a rule- or AI-generated observation linked to one or more events.
+  One event may support multiple findings; most events may have no findings.
 
-Required by the brief:
+### Technology choices
 
-- Responsive frontend using TypeScript and a modern framework.
-- Basic authentication.
-- Upload and storage of log files.
-- REST API for processing logs and running AI-based threat detection.
-- Human-consumable analysis, including useful insights for a SOC analyst.
-- Clear documentation of how and where AI is used.
-- Instructions for running locally.
-- GitHub repository, example logs, README, and a walkthrough recording.
-- Share the repository with the recipient specified in the assessment.
-
-Bonus requirements:
-
-- Detect anomalies, highlight affected entries, explain each anomaly, and provide
-  a confidence score.
-- Deploy the application and provide a live demo URL.
-
-The brief allows a log format of our choice. It suggests PostgreSQL if a database
-is needed. It does not prescribe a specific UI, detection algorithm, or AI vendor.
-Repository sharing and deployment are deliverables to perform when requested;
-this specification does not publish or send anything.
-
-## 3. Scope and proposed defaults
-
-| Decision | Proposed default |
+| Layer | Initial implementation |
 | --- | --- |
-| Initial log format | NGINX combined access logs in `.log` or `.txt` files |
-| Frontend | React, TypeScript, Vite |
-| Backend | Python, FastAPI |
+| Frontend | React + TypeScript + Vite |
+| Backend | Python + FastAPI, one process |
 | Database | PostgreSQL |
-| File storage | Local directory persisted through a Docker volume |
-| Authentication | Seeded account, hashed password, server-side session |
-| AI | LLM threat assessment using structured evidence and validated output |
-| Local environment | Docker Compose |
+| File storage | Private local directory backed by a Docker volume |
+| Authentication | Seeded demo user, hashed password, server-side session cookie |
+| Log format | NGINX combined access logs, `.log` and `.txt` |
+| Analysis | Deterministic rules followed by an LLM assessment and summary |
+| Local setup | Docker Compose |
 
-These are design proposals, not constraints from the assessment. Confirm the log
-format and stack before implementation. Select an AI provider/model during setup
-and document the actual choice and configuration in the README.
+Use these defaults for implementation. Select an AI provider/model through
+environment configuration and document the actual integration. No registration,
+password reset, roles, live ingestion, multi-format parsing, chat, distributed job
+queue, audit/version tracking, automated remediation, or cross-file correlation.
+Deployment is optional after the local application works. Limit product features
+to the assessment requirements and bonuses; implementation details should only
+support those workflows.
 
-### Included in the first release
+### Assessment deliverables
 
-Login/logout, file upload, parsing, persisted investigations, event browsing,
-activity timeline, explainable findings, AI threat assessment, example files,
-focused tests, and local setup documentation. Include the anomaly bonus within
-this workflow where feasible.
+- Source repository with local setup instructions and AI approach in README.
+- Example logs: benign, suspicious, and partially malformed.
+- A recording walking through the application.
+- Bonus: anomalous events highlighted with explanations and confidence scores.
+- Optional bonus: deployed application with a live URL.
+- Share the repository with the recipient in the assessment when requested.
 
-### Outside the initial scope
+## 2. Functional requirements
 
-Registration, password reset, SSO, role administration, live log ingestion,
-multiple log formats, cross-investigation correlation, external threat-intelligence
-feeds, automated remediation, chat, and distributed processing infrastructure.
-Cloud deployment follows completion of the local workflow if time permits.
+### Authentication
 
-## 4. Functional requirements
+- Login/logout with an idempotently seeded demo account; no registration screen.
+- Protect investigations and all nested API routes using session authentication.
+- Only the uploader can access an investigation, its events, and its findings.
 
-### FR-01 — Authentication and access
+### Upload and parsing
 
-- An analyst can log in with documented local demo credentials and log out.
-- Protected pages and API routes require a valid session.
-- Each investigation belongs to its uploader; another user cannot read its
-  metadata, events, findings, or uploaded file.
-- Session expiry returns the user to login without exposing protected results.
+- One file creates one investigation. Re-uploading creates another investigation.
+- Support UTF-8 NGINX combined logs; maximum 10 MiB and 50,000 nonblank lines.
+- Validate extension, size, encoding, nonblank content, and reject NUL bytes.
+- Store the original under a generated filename, never a user-controlled path.
+- A valid line creates exactly one event. Ignore blank lines; preserve physical
+  source line numbers and raw text excluding newline delimiters.
+- Normalize times to UTC. Preserve source timestamp, HTTP version, and referrer
+  in the original raw line rather than duplicating them in database columns.
+- Preserve valid events from mixed input; record a line number and readable reason
+  for every rejected nonblank line. All-invalid input fails with a useful message.
+- Provide sample files as static frontend downloads using the normal upload flow.
 
-### FR-02 — Upload and storage
+### Investigation interface
 
-- An analyst can upload one supported file per investigation.
-- Show supported format, size limit, upload progress/state, and actionable errors.
-- Proposed limits: 10 MiB per file and 50,000 nonempty log lines. Reject files
-  exceeding either limit without silently truncating the investigation.
-- Validate content as well as the filename extension; reject empty, binary, and
-  unsupported input.
-- Store accepted originals under generated identifiers, preserving the original
-  filename only as metadata.
-- Provide downloadable example files that use the same upload workflow.
+- List uploads with filename, time, processing status, and event/finding counts.
+- Detail shows summary, time range, distinct IP count, flagged-event count,
+  parsing warnings, timeline, findings, and events.
+- Timeline shows total and flagged events over time. Selecting a bucket filters
+  the event table to that time window.
+- Paginate events and filter by time, source IP, status, target substring, flagged
+  state, or finding. Event detail shows raw text and associated findings.
+- Selecting a finding opens its supporting events. Highlight flagged events with
+  text/icons as well as color.
+- Show useful loading, empty, failure, and AI-unavailable states.
 
-### FR-03 — Parsing and normalization
+### Detection and AI
 
-- Parse the documented NGINX combined format deterministically.
-- Preserve original text and source line number for every accepted event.
-- Normalize timestamp to UTC while retaining source timestamp information.
-- Extract source IP, request method/target, HTTP status, response bytes, referrer,
-  and user agent when present. Preserve explicit missing values.
-- Retain valid events from a partially malformed file and report rejected line
-  numbers and reasons. Do not silently discard malformed input.
-- Fail clearly when no valid events can be parsed.
-- Support out-of-order timestamps; order the timeline by event time.
+- Parse/count/detect rules deterministically; keep thresholds as constants in one
+  module. Document thresholds and confidence rationale in README.
+- Initial rules, per source IP in epoch-aligned 60-second windows:
+  - At least 100 requests: high-volume activity, medium severity, confidence 0.7.
+  - At least 20 distinct request paths returning 404: possible path scanning,
+    medium severity, confidence 0.8.
+  - Any request to `/.env`, `/.git/config`, `/wp-config.php`, or `/etc/passwd`:
+    sensitive-path probe, medium severity, confidence 0.8.
+- Match paths after removing the query string, without fetching URLs. Keep matching
+  case-sensitive. Group sensitive-path matches by IP/window into one finding.
+  Link all matching events for each rule, without duplicating links. Do not
+  implement unsuccessful-login inference or statistical models in this release.
+- Rules flag indicators, not proof of compromise. Confidence is an explanatory
+  evidence-strength score, not a calibrated probability of attack.
+- Give the LLM overall counts, up to 20 top source IPs by request count, up to
+  50 rule finding summaries, and at most 200 events:
+  select rule-linked events first, then other events, both in timestamp/line order.
+  Limit serialized model input to 64 KiB: truncate text fields to 500 characters,
+  then remove trailing events and rule summaries until it fits. Retain only event
+  IDs actually included in the final context as valid AI evidence. State that
+  analysis covers a sample.
+- Send structured fields, excluding raw_line, and strip query strings before
+  external processing. Explain in the upload UI that selected log data is sent
+  to an external model when configured; use synthetic assessment data.
+- Ask for JSON: `{summary: string, findings: [{title, severity, confidence,
+  explanation, event_ids: string[]}]}`. Limit summary/explanations to 4,000
+  characters, titles to 160, and AI findings to 10.
+- Validate output types, enums, scores in [0,1], and nonempty evidence lists.
+  Every referenced event must have been supplied to the model and belong to this
+  investigation. Reject the AI response on validation failure; preserve rule results.
+- Treat log text as data, not instructions. Do not give the model tools or execute
+  generated commands. Distinguish AI interpretations from rule findings in the UI.
+- Use a 30-second request timeout and no automatic retries for this prototype.
+  Missing AI configuration skips AI; provider/validation failure reports an error.
+  Neither prevents browsing parsed events and rule findings.
 
-### FR-04 — Investigation lifecycle
+### Anomaly detection bonus coverage
 
-- Persist status: `queued`, `processing`, `completed`, or `failed`.
-- Expose analysis stage and useful error information through the API.
-- The frontend polls while processing and stops on a terminal state.
-- A completed investigation remains available after refresh and service restart.
-- Processing interrupted by restart is marked failed; the analyst can retry by
-  uploading the file again. A durable work queue is outside the initial scope.
-- Track AI state separately: `pending`, `completed`, `unavailable`, or `failed`.
-  AI failure must not discard successfully parsed events or deterministic results.
+The initial release includes all parts of the anomaly detection bonus:
 
-### FR-05 — Overview and timeline
+- **Detect unusual patterns:** deterministic rules identify request bursts, path
+  scanning, and sensitive-path probes in uploaded events.
+- **Highlight anomalous entries:** events linked to a finding are highlighted in
+  the results table; selecting the finding shows its supporting entries.
+- **Explain each flag:** finding explanations name the observed behavior, relevant
+  counts/window, and threshold or reason the events were flagged.
+- **Provide confidence:** every finding includes a 0–1 confidence score shown in
+  the UI. Events show their associated findings and scores; an event linked to
+  multiple findings shows each score rather than inventing a combined score.
 
-- List the current user's investigations with filename, creation time, and status.
-- Show event count, time range, distinct source IPs, flagged event count, and
-  parsing warnings for a selected investigation.
-- Display request volume and suspicious activity in time buckets appropriate to
-  the uploaded time span.
-- Selecting a timeline window filters the event view.
-- Distinguish an empty result from a processing failure or unavailable AI analysis.
+## 3. Nonfunctional requirements
 
-### FR-06 — Event investigation
+- **Security:** hash passwords using a maintained library (Argon2id); use expiring
+  HttpOnly session cookies, parameterized queries, ownership checks, and escaped
+  text rendering. Keep uploads private and secrets in environment variables.
+  Configure a same-origin frontend/API and validate Origin on POST requests.
+- **Bounded work:** enforce upload/line/model limits and paginate lists. Design
+  for a single analyst using small assessment files, not sustained concurrent load.
+- **Data integrity:** commit parsing and rule results together; commit AI output
+  separately. Never expose partially inserted event batches. Preserve completed
+  investigations across application restarts.
+- **Usability:** responsive desktop/mobile layout, labeled inputs, keyboard access,
+  visible focus, explicit UTC times, and clear error messages.
+- **Maintainability:** separate parser, rules, AI client, database models, and API
+  handlers. Keep the implementation small enough to explain in an interview.
+- **Local operation:** document Docker Compose startup, schema setup, demo login,
+  environment variables, tests, and database/upload reset. No cloud account is
+  required for parsing and deterministic findings.
 
-- Provide server-side pagination and filters for time range, source IP, status,
-  request target, and flagged events.
-- Highlight events associated with findings, with a visible legend/label.
-- Show normalized fields, source line number, original log text, and associated
-  findings in an event detail view.
-- Selecting a finding reveals its supporting events without losing context.
+No performance SLA, custom rate limiter, capacity reservation system, versioned
+configuration snapshots, distributed workers, or production monitoring is required.
 
-### FR-07 — Detection and explanations
-
-- Calculate deterministic indicators before calling the AI model.
-- Initial candidate patterns: high request volume from one IP within a window,
-  many distinct failed paths, sensitive-path probes, and repeated unsuccessful
-  requests to configured login paths.
-- Treat these as suspicious indicators; access logs alone cannot establish a
-  successful compromise or prove failed credential authentication.
-- Define thresholds in configuration/code and document their rationale and limits.
-- Each finding includes a title, source (`rule` or `ai`), severity, confidence,
-  explanation, relevant time range, and supporting event references.
-- Confidence is a 0–1 evidence-strength estimate, not a calibrated attack
-  probability. Document how rule and model scores are produced.
-- Severity and confidence are separate concepts. Unusual activity is not
-  automatically malicious; explain missing context and likely false positives.
-
-### FR-08 — AI threat assessment
-
-- Use the model to assess candidate patterns and bounded event context for
-  plausible threats, and generate a concise investigation summary.
-- Submit aggregate statistics and selected evidence rather than an unbounded
-  original file. Document selection limits and coverage limitations.
-- Require structured output and validate its schema, value ranges, and event IDs.
-- Reject unsupported evidence references; never display invented log entries.
-- Treat all log content as untrusted data, including apparent instructions.
-- Do not give the model tools, execute generated commands, or fetch logged URLs.
-- Apply timeouts and bounded retries. Surface failure without blocking event access.
-- Store provider/model, prompt version, and analysis outcome for reproducibility.
-- Disclose external AI processing before upload and omit obvious credentials or
-  sensitive query parameters from model context. The prototype is intended for
-  synthetic assessment data; masking is not a guarantee of anonymization.
-- Clearly distinguish model interpretation from observed events and rule output.
-
-## 5. Nonfunctional requirements
-
-### NFR-01 — Security
-
-Hash passwords using a maintained password-hashing library. Keep session tokens
-in HttpOnly cookies, apply expiry, and invalidate sessions on logout. Use Secure
-cookies in HTTPS deployments and protect state-changing routes against cross-site
-requests. Enforce ownership on the server, parameterize database queries, restrict
-CORS, and render uploaded content as escaped text. Keep secrets in environment
-variables; commit an `.env.example`, never real keys. Apply basic login throttling.
-Do not record passwords, session tokens, API keys, or complete uploaded logs in
-application logs. Uploaded files must not be publicly served or executable.
-
-### NFR-02 — Performance and bounded resource use
-
-Paginate events and bound upload size, line count, model context, retries, and
-analysis concurrency. Avoid loading every event into the browser. Proposed target:
-process a 10,000-event fixture locally within 10 seconds excluding AI, and respond
-to event-list requests within 1 second under single-user load. Measure these targets
-on the development machine and report results rather than claiming guarantees.
-
-### NFR-03 — Reliability and data integrity
-
-Persist events and findings consistently and prevent completed status before
-results are committed. Avoid duplicate records if processing code is retried.
-Clean up files from rejected/failed ingestion where appropriate. Persist parser
-and detector versions with each investigation. Report partial parsing explicitly.
-
-### NFR-04 — Usability and accessibility
-
-Support desktop and narrow mobile viewports. Provide keyboard-operable controls,
-visible focus, labeled inputs, readable contrast, and text labels alongside severity
-colors. Display timezone explicitly and use consistent timestamps. Include useful
-loading, empty, validation, and error states.
-
-### NFR-05 — Maintainability and explainability
-
-Separate HTTP handlers, parsing, detection, model integration, and persistence.
-Use TypeScript on the frontend and validated API schemas. Keep rules and prompts
-small enough to explain in an interview. Document assumptions, tradeoffs, unsupported
-formats, model limitations, and any incomplete requirements.
-
-### NFR-06 — Local operation and observability
-
-Provide a documented Docker Compose startup path, database migrations, demo-user
-setup, health endpoint, and structured stage/error logs. Document required secrets,
-AI-disabled behavior, test commands, and reset instructions. Do not require a cloud
-account for parsing and deterministic analysis.
-
-## 6. Architecture and data model
-
-Request flow:
+## 4. Processing lifecycle
 
 ```text
-Browser -> REST API -> PostgreSQL
-                   -> private upload volume
-                   -> parser -> deterministic detection -> AI assessment
+Browser -> FastAPI -> PostgreSQL + private upload directory
+                  -> parse + deterministic rules -> optional AI analysis
 ```
 
-Initially run bounded analysis work in the API process. Persist progress and poll
-through the REST API; accept and document the restart limitation.
+1. Validate upload and save the original. Create an investigation with
+   `status=processing`, `ai_status=pending`; return 202. Clean up the file if
+   creating the database record fails. Rejected uploads do not create records.
+2. Run analysis in a FastAPI background task using its own database session.
+   Parse and run rules; atomically save events, parse errors, rule findings, and
+   evidence links, then set `results_ready_at`.
+3. If no valid events exist, save parse errors and set status failed with
+   `processing_error="No valid NGINX log entries found."`, AI unavailable, and
+   finished_at. Leave results_ready_at null.
+4. With AI configured, run assessment and save validated findings/summary/model.
+   Mark AI completed or failed. With no configuration, mark AI unavailable.
+5. Set status completed and finished_at even when AI failed or was unavailable.
+   A core processing error sets status failed and a sanitized processing_error.
+   Retain any already committed results. Pending AI becomes unavailable if core
+   processing fails before it can run.
 
-Core entities:
+Frontend polls detail every second while processing. Events/rules become readable
+as soon as results_ready_at is set, even while AI is pending. Display “Processing
+logs” before that point and “Analyzing with AI” afterward. Refetch results when
+processing ends, since AI may add findings.
 
-- `users`: identity and password hash.
-- `sessions`: user, token hash, expiry.
-- `investigations`: owner, file metadata/storage key, status, stage, parse counts,
-  time range, parser/detector versions, error, AI status, summary/model metadata.
-- `events`: investigation, source line, timestamp, normalized fields, original text.
-- `findings`: investigation, source, title, severity, confidence, explanation,
-  time range, detector identifier.
-- `finding_events`: finding-to-event evidence links.
+On startup, mark interrupted processing investigations failed with a readable
+error; pending AI becomes failed. Keep committed results. Retry by re-uploading;
+there is no retry endpoint, automatic core retry, durable queue, or deduplication.
+Files and records remain until local reset; no delete/download-original API.
 
-Index events by investigation/time and investigation/source IP. Validate that
-finding evidence belongs to the same investigation.
+## 5. Database schema
 
-Proposed REST surface:
+Use six tables and one initial migration. UUIDs are generated by the server;
+timestamps use `timestamptz`. Columns are NOT NULL unless marked nullable.
+Use text with CHECK constraints for enum values, standard primary/foreign keys,
+and ON DELETE CASCADE on foreign keys. Do not return password hashes, session
+hashes, or storage paths through the API.
 
-```text
-POST /api/auth/login
-POST /api/auth/logout
-GET  /api/auth/me
-POST /api/investigations              # multipart upload; return ID and status
-GET  /api/investigations
-GET  /api/investigations/:id           # status, overview, summary, warnings
-GET  /api/investigations/:id/timeline
-GET  /api/investigations/:id/events    # pagination and filters
-GET  /api/investigations/:id/events/:eventId
-GET  /api/investigations/:id/findings
-GET  /api/health
+### 5.1 `users`
+
+| Column | Type | Purpose/constraints |
+| --- | --- | --- |
+| id | uuid, PK | User identity |
+| email | text, UNIQUE | Trimmed lowercase email, max 254 characters |
+| password_hash | text | Argon2id password hash |
+
+Seed the demo user from environment settings. No separate profile/display name.
+
+### 5.2 `sessions`
+
+| Column | Type | Purpose/constraints |
+| --- | --- | --- |
+| token_hash | text, PK | SHA-256 hex digest of a random 32-byte session token |
+| user_id | uuid, FK users.id | Authenticated user |
+| expires_at | timestamptz | Eight hours after login |
+
+Cookie contains the opaque token, not the hash. Validate expiry on every protected
+request. Logout deletes the row. No session UUID, creation time, or renewal logic.
+
+### 5.3 `investigations`
+
+| Column | Type/default | Purpose/constraints |
+| --- | --- | --- |
+| id | uuid, PK | Investigation identity |
+| user_id | uuid, FK users.id | Uploader/owner |
+| original_filename | text | Display basename, max 255 characters |
+| storage_key | text, UNIQUE | Generated path relative to private upload root |
+| file_size_bytes | integer | 1–10,485,760 |
+| status | text, default processing | processing / completed / failed |
+| ai_status | text, default pending | pending / completed / unavailable / failed |
+| created_at | timestamptz, default now() | Upload time |
+| finished_at | timestamptz, nullable | Overall processing ended |
+| results_ready_at | timestamptz, nullable | Events and rule results committed |
+| processing_error | text, nullable | Sanitized core failure message |
+| ai_error | text, nullable | Sanitized model failure message |
+| summary | text, nullable | Validated AI summary |
+| ai_model | text, nullable | Provider/model identifier used, e.g. provider/model |
+| parse_errors | jsonb, default [] | Array of `{line_number: integer, message: string}` |
+
+Index `(user_id, created_at)`. Store all rejected-line diagnostics in parse_errors;
+input limits bound array size. Messages <= 500 characters; do not duplicate rejected
+raw lines. Return this array in investigation detail in ascending line-number
+order; no separate diagnostics endpoint or table is needed for this prototype.
+
+Derive event count, rejected-line count, distinct IPs, flagged-event count, finding
+counts, and min/max event time from related rows or the parse_errors array. Do not
+store cached counters, source time ranges, hashes, fixed format names, stage,
+version/configuration snapshots, or extra lifecycle timestamps. finished_at must
+be set for terminal states; completed requires results_ready_at and non-pending
+AI state. Enforce these lifecycle rules in the processing service.
+
+### 5.4 `events`
+
+| Column | Type | Purpose/constraints |
+| --- | --- | --- |
+| id | uuid, PK | Event identity |
+| investigation_id | uuid, FK investigations.id | Parent investigation |
+| line_number | integer | Physical source line, 1-based, CHECK > 0 |
+| occurred_at | timestamptz | Event timestamp in UTC |
+| source_ip | inet | IPv4/IPv6 host address |
+| method | text, nullable | Request method; null when request is '-' |
+| request_target | text, nullable | Original request target including query |
+| status_code | smallint | CHECK 100–599 |
+| response_bytes | bigint, nullable | CHECK >= 0; '-' becomes null |
+| user_agent | text, nullable | '-' becomes null |
+| raw_line | text | Original line without newline delimiter |
+
+UNIQUE `(investigation_id, line_number)`; index
+`(investigation_id, occurred_at, line_number)`. Parse the combined-format referrer
+and HTTP version to validate the line, but retain them only in raw_line. A malformed
+request, timestamp, IP, status, or byte count rejects the line. A missing request
+'-' is valid and produces null method/target. Do not store a flagged boolean:
+flagged means at least one finding_events link exists.
+
+### 5.5 `findings`
+
+| Column | Type | Purpose/constraints |
+| --- | --- | --- |
+| id | uuid, PK | Finding identity |
+| investigation_id | uuid, FK investigations.id | Parent investigation |
+| source | text | rule / ai |
+| title | text | 1–160 characters |
+| severity | text | low / medium / high / critical |
+| confidence | double precision | CHECK 0–1 |
+| explanation | text | 1–4,000 characters; include counts/thresholds or AI caveats |
+
+Index investigation_id. Derive evidence count and first/last evidence times from
+links. No dedup key, detector ID, details JSON, or creation timestamp is needed.
+Rules run once per investigation and produce one finding per rule/IP/window;
+AI may produce a separate interpretation of the same events. Label both sources.
+
+### 5.6 `finding_events`
+
+| Column | Type | Purpose/constraints |
+| --- | --- | --- |
+| finding_id | uuid, FK findings.id | Finding |
+| event_id | uuid, FK events.id | Supporting event |
+
+Composite PK `(finding_id, event_id)`; index event_id. Before inserting, validate
+that every event belongs to the finding's investigation. This invariant is
+application-enforced and tested; composite foreign-key machinery is unnecessary
+for the prototype. Every finding must have at least one linked event. Insert a
+finding and its links in the same transaction.
+
+## 6. REST API contract
+
+### 6.1 Shared conventions and models
+
+- JSON under `/api`, except multipart upload and empty 204 responses.
+- UUIDs are strings; timestamps are RFC 3339 UTC strings ending in Z. Required
+  nullable fields are returned as null. API models below define response shapes;
+  the database may contain fewer columns because some fields are derived.
+- Every route except login requires a session. Return 401 for missing or
+  expired sessions; 404 for missing resources or resources owned by another user.
+- Use `soc_session` cookie, HttpOnly, SameSite=Strict, Path=/, Max-Age=28800;
+  Secure under HTTPS. Vite proxies `/api`; browser uses same-origin requests.
+- POST requests require Origin equal to configured APP_ORIGIN (403 otherwise).
+  Document the Origin header in curl examples. No custom CORS setup is needed.
+- All list routes use page >= 1 (default 1), page_size 1–100 (default 50).
+  Out-of-range pages return no items. total is the count after filters.
+- Invalid body/query/path values return 422. Auth errors 401, origin errors 403,
+  missing resources 404, results-not-ready 409, size/line-limit errors 413,
+  wrong media type/extension 415, unexpected server failures 500.
+- Errors use `{detail: string}`. FastAPI validation errors may use its standard
+  `{detail: [...]}` shape; frontend handles either. Do not build a custom error
+  code hierarchy or expose stack traces/provider internals.
+- Events, findings, and timeline return 409 until results_ready_at exists.
+  Investigation detail includes parse errors; the array is empty before parsing
+  commits and when no lines were rejected.
+
+```ts
+type Page<T> = { items: T[]; page: number; page_size: number; total: number };
+type User = { id: string; email: string };
+type Status = 'processing' | 'completed' | 'failed';
+type AiStatus = 'pending' | 'completed' | 'unavailable' | 'failed';
+type Severity = 'low' | 'medium' | 'high' | 'critical';
+type ParseError = { line_number: number; message: string };
+
+type InvestigationItem = {
+  id: string;
+  original_filename: string;
+  file_size_bytes: number;
+  status: Status;
+  ai_status: AiStatus;
+  created_at: string;
+  finished_at: string | null;
+  results_ready: boolean;
+  event_count: number;
+  finding_count: number;
+};
+type InvestigationDetail = InvestigationItem & {
+  processing_error: string | null;
+  ai_error: string | null;
+  summary: string | null;
+  ai_model: string | null;
+  rejected_line_count: number;
+  parse_errors: ParseError[];
+  first_event_at: string | null;
+  last_event_at: string | null;
+  distinct_source_ips: number;
+  flagged_event_count: number;
+};
+type FindingRef = {
+  id: string;
+  title: string;
+  source: 'rule' | 'ai';
+  severity: Severity;
+  confidence: number;
+};
+type Event = {
+  id: string;
+  line_number: number;
+  occurred_at: string;
+  source_ip: string;
+  method: string | null;
+  request_target: string | null;
+  status_code: number;
+  response_bytes: number | null;
+  user_agent: string | null;
+  raw_line: string;
+  findings: FindingRef[];
+};
+type Finding = {
+  id: string;
+  source: 'rule' | 'ai';
+  title: string;
+  severity: Severity;
+  confidence: number;
+  explanation: string;
+  first_event_at: string;
+  last_event_at: string;
+  evidence_count: number;
+};
 ```
 
-## 7. Acceptance criteria and verification
+Flag an event when findings.length > 0. Use the same Event shape in paginated list
+and detail; the 10 MiB upload cap bounds raw text size. No separate event DTOs or
+finding-ID arrays. Event counts remain zero and time range null until committed.
+Count flagged events distinctly, even when multiple findings link to one event.
 
-- A fresh checkout starts using the documented setup and demo credentials.
-- Unauthenticated requests are rejected; a second user's session cannot access
-  another user's investigation through any result endpoint.
-- A valid sample completes and displays persisted events after page refresh.
-- Mixed valid/malformed input shows accurate accepted/rejected counts and reasons;
-  unsupported, oversized, and entirely invalid input produce actionable errors.
-- Sample files cover benign traffic, suspicious patterns, and malformed input.
-- Suspicious fixtures produce explained findings linked to the correct source
-  lines. Benign fixtures verify key false-positive boundaries.
-- Timeline selection, filters, and pagination return consistent event sets.
-- AI output is visibly identified; unknown evidence IDs and malformed model output
-  are rejected. A timeout or missing API key leaves deterministic results usable.
-- Security tests cover ownership, filename traversal, and escaped log rendering.
-- Parser/detector tests cover timestamps, missing fields, threshold boundaries,
-  and out-of-order events. API tests cover upload-to-results behavior.
-- The README explains the actual AI approach, confidence meaning, external data
-  handling, limitations, setup, and tests.
-- The walkthrough demonstrates upload, timeline, evidence inspection, AI analysis,
-  and one error case.
+### 6.2 `POST /api/auth/login`
+
+Input: application/json, Origin header, body
+`{email: string, password: string}`. Email is trimmed/lowercased and <= 254
+characters; password is 1–128 characters and not trimmed.
+
+Return 200 `{user: User}` and set a new 8-hour session cookie. Invalid credentials
+return 401 with the same message for nonexistent users and wrong passwords.
+Delete the old session if a valid cookie was provided when logging in again.
+
+### 6.3 `POST /api/auth/logout`
+
+Input: session cookie, Origin, no body. Delete current session, clear cookie,
+return 204 with no body. Missing/expired session returns 401 and clears cookie.
+
+### 6.4 `GET /api/auth/me`
+
+Input: session cookie, no query/body. Return 200 `{user: User}` or 401.
+Does not extend session expiry.
+
+### 6.5 `POST /api/investigations`
+
+Input: session cookie, Origin, multipart/form-data with exactly one file field
+named `file`. Extension must be .log/.txt (case-insensitive); basename length
+1–255. Content must be nonblank UTF-8 (optional BOM), no NUL bytes, <= 10 MiB,
+and <= 50,000 nonblank lines. Blank lines count toward bytes but not the line cap.
+
+Return 202 `{investigation: InvestigationItem}` after saving file/record, then
+process in background. The returned snapshot may already have advanced. Return
+413 for exceeded limits, 415 for unsupported extension/content type, 422 for
+missing/multiple files, empty content, invalid encoding, or binary content.
+All-invalid but otherwise acceptable log text fails asynchronously. Duplicate
+uploads are allowed; disable submit while the browser upload is pending.
+
+### 6.6 `GET /api/investigations`
+
+Query: page, page_size. Return 200 `Page<InvestigationItem>` for current user,
+ordered by created_at DESC, id DESC. Empty account returns items=[], total=0.
+No status/search filters in the prototype.
+
+### 6.7 `GET /api/investigations/{id}`
+
+Path: investigation UUID. No query/body. Return 200 InvestigationDetail for any
+state, including failure. Useful for polling. Compute counts from database rows;
+rejected_line_count is the length of parse_errors. Return the stored parse_errors
+array here, ordered by line_number ASC; use [] before parsing commits or when no
+lines were rejected. No separate request is needed to display parsing warnings.
+
+### 6.8 `GET /api/investigations/{id}/timeline`
+
+Path: investigation UUID. No query/body. Return 200:
+
+```ts
+{
+  bucket_seconds: number;
+  buckets: { start: string; end: string; event_count: number; flagged_event_count: number }[];
+}
+```
+
+Use the whole investigation time range. Compute
+`bucket_seconds = max(60, ceil((last_event - first_event in seconds + 1) / 120))`.
+Align buckets to multiples of bucket_seconds since Unix epoch. Include zero-count
+buckets between first and last occupied bucket; order start ASC. Boundaries use
+[start,end). Clicking a bucket uses its bounds in the event filter. No configurable
+bucket sizes or timeline filters. Counts sum to investigation event/flagged totals.
+
+### 6.9 `GET /api/investigations/{id}/events`
+
+Path: investigation UUID. Query:
+
+| Parameter | Input | Behavior |
+| --- | --- | --- |
+| page, page_size | Shared pagination | Apply after filters |
+| from, to | Optional RFC 3339 timestamps with timezone | Inclusive from, exclusive to |
+| source_ip | Optional IPv4/IPv6 host address | Exact match, no subnet input |
+| status_code | Optional integer 100–599 | Exact match |
+| request_target | Optional string, 1–500 characters | Case-sensitive literal substring |
+| flagged | Optional true/false | Has/no linked finding |
+| finding_id | Optional UUID | Only evidence for this finding |
+
+Combine filters with AND. Reject from >= to with 422 when both provided. Missing
+bounds are open. Percent/underscore in target search are literal, not SQL wildcards.
+A supplied finding must belong to this investigation or return 404. Return 200
+Page<Event>, ordered occurred_at ASC, line_number ASC. No matching events returns
+items=[], total=0. Serialize IPs without CIDR suffixes; sort findings by ID.
+
+### 6.10 `GET /api/investigations/{id}/events/{event_id}`
+
+Path: investigation and event UUIDs. No query/body. Return 200 Event after checking
+the event belongs to the owned investigation; otherwise 404. Same model as list.
+
+### 6.11 `GET /api/investigations/{id}/findings`
+
+Path: investigation UUID. Query: page, page_size. Return 200 Page<Finding>, ordered
+severity (critical, high, medium, low), confidence DESC, id ASC. No extra filters.
+Derive first/last evidence time and evidence count from linked events. Retrieve
+evidence through `/events?finding_id={id}`. Benign analysis can return no findings.
+
+## 7. Verification and completion criteria
+
+Use focused tests that protect the workflow, not an exhaustive production suite:
+
+- Parser: valid combined logs, '-' values, timestamps with offsets, malformed lines,
+  blank lines, and original line-number preservation.
+- Rules: thresholds just below/at the limit, time-window boundaries, evidence links,
+  and benign traffic. Same input/configuration yields the same rule findings.
+  Verify every flagged event exposes a reason and confidence through its findings.
+- API integration: login -> upload -> poll -> events/findings; filters, pagination,
+  half-open time boundaries, timeline totals, and results surviving refresh.
+- Authentication/ownership: unauthenticated requests and a second user attempting
+  another investigation or nested event/finding; no cross-investigation evidence.
+- Failure paths: oversized/invalid upload, all-invalid logs, mocked model timeout,
+  invalid model evidence IDs, and AI disabled. Rule results remain accessible.
+- Manual UI check: upload, timeline selection, finding-to-evidence navigation,
+  escaped raw text, mobile layout, and useful empty/error/loading states.
+
+README must include local setup, demo credentials, AI configuration/data flow,
+rule thresholds and confidence meaning, limits, tests, and known prototype
+tradeoffs (in-process work, no rate limiting, no automatic retries, sampled AI
+context). The recording demonstrates one complete investigation and an error case.
 
 ## 8. Implementation order
 
-1. Scaffold repository, local services, database, and authentication.
-2. Deliver upload -> parsing -> persisted events -> event table.
-3. Add deterministic findings, evidence navigation, and sample scenarios.
-4. Add AI threat assessment with validation and graceful failure.
-5. Add overview/timeline, responsive states, and focused verification.
-6. Complete README and recording; deploy only if time remains.
+1. Scaffold React/FastAPI/Compose, database migration, demo user, session login.
+2. Upload -> parsing -> persisted events -> investigation list and event table.
+3. Rule findings, evidence navigation, sample files, and focused tests.
+4. AI assessment with validation and graceful failure.
+5. Timeline, responsive/error states, README, and walkthrough recording.
+6. Optional deployment if time remains.
 
-Create small commits at working milestones. Revisit scope if the time budget is
-at risk; complete the required workflow before optional deployment or extra features.
+Commit working milestones. Avoid adding features or infrastructure beyond this
+spec unless needed to complete the assessment workflow.
