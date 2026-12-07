@@ -1,0 +1,126 @@
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
+from sqlalchemy.dialects.postgresql import INET, JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .db import Base
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    email: Mapped[str] = mapped_column(String(254), unique=True)
+    password_hash: Mapped[str] = mapped_column(Text)
+
+
+class Session(Base):
+    __tablename__ = "sessions"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE")
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Investigation(Base):
+    __tablename__ = "investigations"
+    __table_args__ = (
+        CheckConstraint("status IN ('processing','completed','failed')"),
+        CheckConstraint("ai_status IN ('pending','completed','unavailable','failed')"),
+        CheckConstraint("file_size_bytes BETWEEN 1 AND 10485760"),
+        Index("ix_investigations_owner_created", "user_id", "created_at"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE")
+    )
+    original_filename: Mapped[str] = mapped_column(String(255))
+    storage_key: Mapped[str] = mapped_column(Text, unique=True)
+    file_size_bytes: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String, default="processing")
+    ai_status: Mapped[str] = mapped_column(String, default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    results_ready_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    processing_error: Mapped[str | None] = mapped_column(Text)
+    ai_error: Mapped[str | None] = mapped_column(Text)
+    summary: Mapped[str | None] = mapped_column(Text)
+    ai_model: Mapped[str | None] = mapped_column(Text)
+    parse_errors: Mapped[list] = mapped_column(
+        JSON().with_variant(JSONB, "postgresql"), default=list
+    )
+
+
+class Event(Base):
+    __tablename__ = "events"
+    __table_args__ = (
+        UniqueConstraint("investigation_id", "line_number"),
+        CheckConstraint("line_number > 0"),
+        CheckConstraint("status_code BETWEEN 100 AND 599"),
+        CheckConstraint("response_bytes >= 0"),
+        Index(
+            "ix_events_investigation_time",
+            "investigation_id",
+            "occurred_at",
+            "line_number",
+        ),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    investigation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("investigations.id", ondelete="CASCADE")
+    )
+    line_number: Mapped[int] = mapped_column(Integer)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    source_ip: Mapped[str] = mapped_column(String().with_variant(INET, "postgresql"))
+    method: Mapped[str | None] = mapped_column(Text)
+    request_target: Mapped[str | None] = mapped_column(Text)
+    status_code: Mapped[int] = mapped_column(Integer)
+    response_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    user_agent: Mapped[str | None] = mapped_column(Text)
+    raw_line: Mapped[str] = mapped_column(Text)
+
+
+class Finding(Base):
+    __tablename__ = "findings"
+    __table_args__ = (
+        CheckConstraint("source IN ('rule','ai')"),
+        CheckConstraint("severity IN ('low','medium','high','critical')"),
+        CheckConstraint("confidence >= 0 AND confidence <= 1"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    investigation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("investigations.id", ondelete="CASCADE"), index=True
+    )
+    source: Mapped[str] = mapped_column(String)
+    title: Mapped[str] = mapped_column(String(160))
+    severity: Mapped[str] = mapped_column(String)
+    confidence: Mapped[float]
+    explanation: Mapped[str] = mapped_column(Text)
+
+
+class FindingEvent(Base):
+    __tablename__ = "finding_events"
+    finding_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("findings.id", ondelete="CASCADE"), primary_key=True
+    )
+    event_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("events.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
