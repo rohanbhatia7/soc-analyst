@@ -9,6 +9,7 @@ import {
   type LogEvent,
   type Page,
   type User,
+  type Session,
 } from "./api";
 import { FindingLabels, Findings } from "./Findings";
 import "./style.css";
@@ -32,6 +33,8 @@ const emptyFilters = {
 function App() {
   const [user, setUser] = useState<User | null>(null);
   const [checking, setChecking] = useState(true);
+  const [localModel, setLocalModel] = useState<string | null>(null);
+  const [useAi, setUseAi] = useState(false);
   const [error, setError] = useState("");
   const [email, setEmail] = useState("analyst@example.com");
   const [password, setPassword] = useState("");
@@ -53,6 +56,8 @@ function App() {
   const fail = useCallback((err: unknown) => {
     if (err instanceof ApiError && err.status === 401) {
       setUser(null);
+      setLocalModel(null);
+      setUseAi(false);
       setUploads(null);
       setSelected(null);
       setDetail(null);
@@ -64,8 +69,11 @@ function App() {
     );
   }, []);
   useEffect(() => {
-    api<{ user: User }>("/auth/me")
-      .then((r) => setUser(r.user))
+    api<Session>("/auth/me")
+      .then((r) => {
+        setUser(r.user);
+        setLocalModel(r.ai_model);
+      })
       .catch((e) => {
         if (!(e instanceof ApiError && e.status === 401)) fail(e);
       })
@@ -140,7 +148,13 @@ function App() {
     if (evidence) params.set("finding_id", evidence.id);
     api<Page<LogEvent>>(`/investigations/${selected}/events?${params}`)
       .then((r) => {
-        if (alive) setEvents(r);
+        if (alive) {
+          setEvents(r);
+          setActiveEvent(
+            (current) =>
+              r.items.find((event) => event.id === current?.id) ?? current,
+          );
+        }
       })
       .catch((e) => {
         if (alive) {
@@ -199,12 +213,13 @@ function App() {
     setBusy(true);
     setError("");
     try {
-      const r = await api<{ user: User }>("/auth/login", {
+      const r = await api<Session>("/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
       setUser(r.user);
+      setLocalModel(r.ai_model);
       setPassword("");
     } catch (e) {
       fail(e);
@@ -224,11 +239,13 @@ function App() {
     try {
       const data = new FormData();
       data.append("file", file);
+      data.append("analyze_with_ai", String(Boolean(localModel && useAi)));
       const result = await api<{ investigation: Investigation }>(
         "/investigations",
         { method: "POST", body: data },
       );
       setFile(null);
+      setUseAi(false);
       setFileKey((k) => k + 1);
       setListPage(1);
       open(result.investigation.id);
@@ -243,6 +260,8 @@ function App() {
     try {
       await api<void>("/auth/logout", { method: "POST" });
       setUser(null);
+      setLocalModel(null);
+      setUseAi(false);
       setSelected(null);
       setDetail(null);
       setEvents(null);
@@ -355,7 +374,7 @@ function App() {
           <aside>
             <section className="panel">
               <h2>New investigation</h2>
-              <p className="muted small">One log file, one investigation.</p>
+
               <form onSubmit={upload}>
                 <label className="upload-label">
                   Choose a log file
@@ -371,6 +390,21 @@ function App() {
                   .log or .txt · UTF-8 · up to 10 MiB
                   <br />
                   Maximum 50,000 nonblank lines
+                </p>
+                <label className="ai-option">
+                  <input
+                    type="checkbox"
+                    checked={useAi}
+                    disabled={!localModel || busy}
+                    onChange={(e) => setUseAi(e.target.checked)}
+                    aria-describedby="ai-upload-help"
+                  />
+                  Run local AI assessment
+                </label>
+                <p id="ai-upload-help" className="muted small">
+                  {localModel
+                    ? "Adds a summary and any AI findings from a sample of this upload."
+                    : "Run ./start.sh, then refresh this page to use AI."}
                 </p>
                 <button disabled={busy || !file}>
                   {busy ? "Uploading…" : "Upload & parse →"}
@@ -473,7 +507,7 @@ function App() {
                     Uploaded {formatTime(detail.created_at)} ·{" "}
                     {(detail.file_size_bytes / 1024).toFixed(1)} KiB
                   </p>
-                  {detail.status === "processing" && (
+                  {detail.status === "processing" && !detail.results_ready && (
                     <p role="status" className="notice">
                       Processing log entries… Results will appear automatically.
                     </p>
@@ -530,9 +564,46 @@ function App() {
                 </section>
                 {detail.results_ready && (
                   <>
+                    <section
+                      className="panel"
+                      aria-labelledby="assessment-heading"
+                    >
+                      <div className="section-heading">
+                        <h2 id="assessment-heading">AI assessment</h2>
+                        {detail.ai_model && (
+                          <span className="muted small">{detail.ai_model}</span>
+                        )}
+                      </div>
+                      {detail.ai_status === "pending" && (
+                        <p role="status" className="muted">
+                          Analyzing a sample of events. Rule findings are
+                          available below.
+                        </p>
+                      )}
+                      {detail.ai_status === "unavailable" && (
+                        <p className="muted">
+                          This upload has no AI assessment.
+                        </p>
+                      )}
+                      {detail.ai_status === "failed" && (
+                        <p role="status" className="notice">
+                          {detail.ai_error ?? "AI assessment could not finish."}{" "}
+                          Rule findings are available below.
+                        </p>
+                      )}
+                      {detail.summary && (
+                        <>
+                          <p className="muted small">
+                            Model interpretation based on a sample of events.
+                          </p>
+                          <p className="assessment-summary">{detail.summary}</p>
+                        </>
+                      )}
+                    </section>
                     <Findings
                       key={detail.id}
                       investigationId={detail.id}
+                      aiStatus={detail.ai_status}
                       selectedId={evidence?.id}
                       onSelect={showEvidence}
                       onError={fail}

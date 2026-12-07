@@ -98,16 +98,17 @@ support those workflows.
   implement unsuccessful-login inference or statistical models in this release.
 - Rules flag indicators, not proof of compromise. Confidence is an explanatory
   evidence-strength score, not a calibrated probability of attack.
-- Give the LLM overall counts, up to 20 top source IPs by request count, up to
+- Give the LLM overall counts, up to 20 top client labels by request count, up to
   50 rule finding summaries, and at most 200 events:
   select rule-linked events first, then other events, both in timestamp/line order.
   Limit serialized model input to 64 KiB: truncate text fields to 500 characters,
   then remove trailing events and rule summaries until it fits. Retain only event
   IDs actually included in the final context as valid AI evidence. State that
   analysis covers a sample.
-- Send structured fields, excluding raw_line, and strip query strings before
-  external processing. Explain in the upload UI that selected log data is sent
-  to an external model when configured; use synthetic assessment data.
+- Run AI with a local Ollama model when configured and selected on the upload
+  form. The option starts unchecked. Show in the upload UI that the model
+  reviews a sample. Send structured fields without raw lines or query
+  strings, and use per-investigation client labels in place of IP addresses.
 - Ask for JSON: `{summary: string, findings: [{title, severity, confidence,
   explanation, event_ids: string[]}]}`. Limit summary/explanations to 4,000
   characters, titles to 160, and AI findings to 10.
@@ -164,7 +165,8 @@ Browser -> FastAPI -> PostgreSQL + private upload directory
 ```
 
 1. Validate upload and save the original. Create an investigation with
-   `status=processing`, `ai_status=pending`; return 202. Clean up the file if
+   `status=processing`; set `ai_status=pending` when opted in, otherwise
+   `ai_status=unavailable`. Return 202. Clean up the file if
    creating the database record fails. Rejected uploads do not create records.
 2. Run analysis in a FastAPI background task using its own database session.
    Parse and run rules; atomically save events, parse errors, rule findings, and
@@ -172,7 +174,7 @@ Browser -> FastAPI -> PostgreSQL + private upload directory
 3. If no valid events exist, save parse errors and set status failed with
    `processing_error="No valid NGINX log entries found."`, AI unavailable, and
    finished_at. Leave results_ready_at null.
-4. With AI configured, run assessment and save validated findings/summary/model.
+4. With AI configured and selected, run assessment and save validated findings/summary/model.
    Mark AI completed or failed. With no configuration, mark AI unavailable.
 5. Set status completed and finished_at even when AI failed or was unavailable.
    A core processing error sets status failed and a sanitized processing_error.
@@ -405,7 +407,7 @@ Input: application/json, Origin header, body
 `{email: string, password: string}`. Email is trimmed/lowercased and <= 254
 characters; password is 1–128 characters and not trimmed.
 
-Return 200 `{user: User}` and set a new 8-hour session cookie. Invalid credentials
+Return 200 `{user: User, ai_model: string | null}` and set a new 8-hour session cookie. Invalid credentials
 return 401 with the same message for nonexistent users and wrong passwords.
 Delete the old session if a valid cookie was provided when logging in again.
 
@@ -416,13 +418,15 @@ return 204 with no body. Missing/expired session returns 401 and clears cookie.
 
 ### 6.4 `GET /api/auth/me`
 
-Input: session cookie, no query/body. Return 200 `{user: User}` or 401.
-Does not extend session expiry.
+Input: session cookie, no query/body. Return 200 `{user: User, ai_model: string | null}` or 401.
+Does not extend session expiry. The model is null when the service has no local model configured.
 
 ### 6.5 `POST /api/investigations`
 
 Input: session cookie, Origin, multipart/form-data with exactly one file field
-named `file`. Extension must be .log/.txt (case-insensitive); basename length
+named `file` and an optional text field `analyze_with_ai` (`true` or `false`,
+default `false`). Return 422 if `true` is requested without a configured model.
+Extension must be .log/.txt (case-insensitive); basename length
 1–255. Content must be nonblank UTF-8 (optional BOM), no NUL bytes, <= 10 MiB,
 and <= 50,000 nonblank lines. Blank lines count toward bytes but not the line cap.
 

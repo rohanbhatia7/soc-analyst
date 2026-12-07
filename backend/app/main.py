@@ -162,7 +162,7 @@ def login(body: Login, request: Request, response: Response, db: DB):
         max_age=28800,
         path="/",
     )
-    return {"user": {"id": str(user.id), "email": user.email}}
+    return session_payload(user)
 
 
 DUMMY_HASH = PASSWORDS.hash(secrets.token_urlsafe(32))
@@ -189,9 +189,20 @@ def logout(request: Request, db: DB):
     return response
 
 
+def configured_ai_model() -> str:
+    return os.getenv("LOCAL_AI_MODEL", "").strip()
+
+
+def session_payload(user: User):
+    return {
+        "user": {"id": str(user.id), "email": user.email},
+        "ai_model": configured_ai_model() or None,
+    }
+
+
 @app.get("/api/auth/me")
 def me(user: Auth):
-    return {"user": {"id": str(user.id), "email": user.email}}
+    return session_payload(user)
 
 
 def inv_item(db, inv):
@@ -222,15 +233,21 @@ async def upload(request: Request, background: BackgroundTasks, user: Auth, db: 
     if not request.headers.get("content-type", "").startswith("multipart/form-data"):
         raise HTTPException(415, "Use multipart/form-data with one file field.")
     try:
-        async with request.form(max_files=1, max_fields=0) as form:
-            fields = list(form.multi_items())
-            if (
-                len(fields) != 1
-                or fields[0][0] != "file"
-                or not hasattr(fields[0][1], "filename")
-            ):
+        async with request.form(max_files=1, max_fields=1) as form:
+            files = form.getlist("file")
+            if len(files) != 1 or not hasattr(files[0], "filename"):
                 raise HTTPException(422, "Upload exactly one file named file.")
-            file = fields[0][1]
+            if set(form) - {"file", "analyze_with_ai"}:
+                raise HTTPException(422, "Unexpected upload field.")
+            choices = form.getlist("analyze_with_ai")
+            if choices and (len(choices) != 1 or choices[0] not in ("true", "false")):
+                raise HTTPException(422, "analyze_with_ai must be true or false.")
+            model = configured_ai_model() if choices == ["true"] else ""
+            if choices == ["true"] and not model:
+                raise HTTPException(
+                    422, "Local AI is not configured. Upload with AI turned off."
+                )
+            file = files[0]
             filename = (file.filename or "").replace("\\", "/").split("/")[-1]
             if not filename or len(filename) > 255:
                 raise HTTPException(
@@ -244,7 +261,7 @@ async def upload(request: Request, background: BackgroundTasks, user: Auth, db: 
 
         if isinstance(exc, StarletteHTTPException) and exc.status_code == 400:
             raise HTTPException(
-                422, "Upload exactly one file field named file."
+                422, "Upload one file and at most one AI option."
             ) from None
         raise
     if len(content) > MAX_BYTES:
@@ -265,6 +282,7 @@ async def upload(request: Request, background: BackgroundTasks, user: Auth, db: 
         original_filename=filename,
         storage_key=f"{uuid.uuid4()}.log",
         file_size_bytes=len(content),
+        ai_status="pending" if model else "unavailable",
     )
     path = UPLOAD_DIR / inv.storage_key
     try:
@@ -276,7 +294,7 @@ async def upload(request: Request, background: BackgroundTasks, user: Auth, db: 
         path.unlink(missing_ok=True)
         raise HTTPException(500, "Could not save the upload.") from None
     result = inv_item(db, inv)
-    background.add_task(process_investigation, inv.id, UPLOAD_DIR)
+    background.add_task(process_investigation, inv.id, UPLOAD_DIR, model)
     return {"investigation": result}
 
 

@@ -30,7 +30,8 @@ def migrate():
 
 
 @pytest.fixture
-def client(migrate):
+def client(migrate, monkeypatch):
+    monkeypatch.delenv("LOCAL_AI_MODEL", raising=False)
     with SessionLocal() as db:
         for table in reversed(Base.metadata.sorted_tables):
             db.execute(table.delete())

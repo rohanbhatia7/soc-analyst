@@ -19,6 +19,7 @@ services:
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:5173}
       DEMO_EMAIL: ${DEMO_EMAIL:-analyst@example.com}
       DEMO_PASSWORD: ${DEMO_PASSWORD:-local-demo-password}
+      LOCAL_AI_MODEL: ${LOCAL_AI_MODEL:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       UPLOAD_DIR: /data/uploads
     volumes:
@@ -32,6 +33,19 @@ services:
       - "5173:5173"
     depends_on:
       - api
+  ollama:
+    image: ollama/ollama
+    profiles: [ai]
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - ai_models:/root/.ollama
 volumes:
+  ai_models:
   postgres_data:
   uploads:

@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
-import { api, type Finding, type FindingRef, type Page } from "./api";
+import {
+  api,
+  type Investigation,
+  type Finding,
+  type FindingRef,
+  type Page,
+} from "./api";
 
 const PAGE_SIZE = 10;
 
@@ -17,11 +23,13 @@ export function FindingLabels({ finding }: { finding: FindingRef }) {
 
 export function Findings({
   investigationId,
+  aiStatus,
   selectedId,
   onSelect,
   onError,
 }: {
   investigationId: string;
+  aiStatus: Investigation["ai_status"];
   selectedId?: string;
   onSelect: (finding: Finding) => void;
   onError: (error: unknown) => void;
@@ -49,7 +57,7 @@ export function Findings({
     return () => {
       alive = false;
     };
-  }, [investigationId, page, onError]);
+  }, [investigationId, page, aiStatus, onError]);
 
   return (
     <section className="panel" aria-labelledby="findings-heading">

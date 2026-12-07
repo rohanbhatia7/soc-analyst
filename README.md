@@ -1,16 +1,30 @@
 # SOC Analyst
 
-A functional prototype for the Tenex assessment. See [spec.md](spec.md) for the
-full planned workflow.
+A Tenex assessment prototype for investigating NGINX access logs. Upload a log
+to browse events and inspect rule findings. An optional local AI model can add
+a summary and evidence-linked findings. See [spec.md](spec.md) for the full design.
 
-## Current milestone
+## Quick start
 
-Implemented: session login, upload and parsing of NGINX combined logs, investigation
-history, event filters, and rule findings with confidence scores and links to raw
-log evidence. New uploads run the rules automatically. To apply rules to files
-uploaded before this milestone, upload them again.
+Open Docker Desktop, then run this from the repository root:
 
-AI threat assessment and the activity timeline are still pending.
+```sh
+./start.sh
+```
+
+The script starts the app, PostgreSQL, and Ollama. The first run downloads
+several gigabytes, including the local AI model. Wait for the ready message.
+
+1. Open [http://localhost:5173](http://localhost:5173).
+2. Sign in with `analyst@example.com` and `local-demo-password`.
+3. Download **Sample with a finding** from the upload panel and upload it.
+   Check **Run local AI assessment** if you want an AI summary for that file.
+   Every upload runs the detection rules.
+4. Click **View evidence** on a finding, then select a timestamp to see the
+   original log line.
+
+Use `docker compose --profile ai down` to stop the app. Your investigations and
+downloaded model are kept. Run `./start.sh` to start it again.
 
 ## Anomaly detection
 
@@ -29,91 +43,22 @@ provide more specific evidence of probing. The scores do not estimate the
 probability of compromise. Fixed windows can split activity across a boundary,
 and shared IP addresses can combine traffic from multiple clients.
 
-Open a finding and select **View evidence** to see the matching entries. Select
-a timestamp to inspect its original line and associated findings.
+## How AI assessment works
 
-## Run with Docker Compose
+Ollama runs in Compose with cloud features disabled and no published port.
+The model receives aggregate counts, up to 50 rule summaries, and at most 200
+normalized events, capped at 64 KiB. Rule-linked events are sampled first. The
+payload uses client labels in place of IP addresses and omits raw lines, query
+strings, and user agents.
 
-Requires Docker with Compose. From the repository root:
+The app validates the structured response and checks that cited events were
+included in the sample. An unavailable model, a failed response, or a 30-second
+timeout leaves rule findings available. The investigation view labels AI
+interpretations. Check model claims against the linked events and computed counts.
 
-```sh
-cp .env.example .env
-docker compose up --build
-```
+## Run the tests
 
-Open http://localhost:5173. Default local demo credentials:
-
-- Email: `analyst@example.com`
-- Password: `local-demo-password`
-
-Change demo credentials in `.env` **before first startup** if desired. Seeding is
-idempotent and does not overwrite an existing user's password. The API runs the
-initial Alembic migration before starting. The browser sends API requests through
-the frontend proxy; the database and API are not exposed on host ports.
-
-Download the example from the upload panel or select
-`frontend/public/examples/access.log`. It contains six valid events and one
-intentionally malformed line. It produces one finding with two linked events.
-The benign sample produces no findings. Files must be UTF-8 `.log`/`.txt`, at most 10 MiB
-and 50,000 nonblank lines. Mixed files retain valid events and show rejected-line
-warnings. All-invalid logs create failed investigations with readable errors.
-
-Data persists across `docker compose down` / `up`. To remove **all local data**:
-
-```sh
-docker compose down -v
-```
-
-If you change PostgreSQL credentials, update DATABASE_URL in `.env` accordingly.
-Existing database volumes retain their original credentials until explicitly reset.
-
-## Run without Docker
-
-Requires Node 22.12+ and Python 3.13+; use an existing PostgreSQL database:
-
-```sh
-python3 -m venv .venv
-.venv/bin/pip install -r backend/requirements.lock
-cd backend
-export DATABASE_URL='postgresql+psycopg://USER:PASSWORD@localhost:5432/DATABASE'
-export UPLOAD_DIR='./uploads'
-export APP_ORIGIN='http://localhost:5173'
-../.venv/bin/alembic upgrade head
-../.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
-
-In another terminal from the repository root:
-
-```sh
-cd frontend
-npm ci
-API_PROXY_TARGET=http://127.0.0.1:8000 npm run dev
-```
-
-The backend reads environment variables directly; it does not automatically load
-`.env` outside Compose. To try the prototype without PostgreSQL, set
-`DATABASE_URL=sqlite:////absolute/path/to/soc-local.db` before migration and startup.
-SQLite is a local test fallback; PostgreSQL remains the Compose database.
-
-## Verification
-
-From the repository root:
-
-```sh
-cd backend
-../.venv/bin/python -m pytest -q
-cd ../frontend
-npm ci
-npm run build
-```
-
-Tests create and migrate a disposable SQLite database by default and cover parser
-normalization, mixed/malformed input, upload limits, filters/pagination, session
-expiry/logout, ownership, and safe storage filenames. They do not need running
-services. If you have set `TEST_DATABASE_URL` in your shell, unset it to use SQLite.
-
-To verify PostgreSQL with the Compose stack running, run this from the repository
-root:
+With the app running, run this from the repository root:
 
 ```sh
 docker compose run --rm --no-deps \
@@ -122,17 +67,8 @@ docker compose run --rm --no-deps \
   api python tests/run_postgres.py
 ```
 
-The test container reaches `db` on the Compose network using the configured
-credentials. The runner creates a separate, temporary test database and drops it
-when the suite finishes. Your demo database and uploads stay intact. The Compose
-PostgreSQL port is private, so `localhost:5432` on your Mac does not reach it.
-
-For a separate PostgreSQL installation, you can instead set `TEST_DATABASE_URL`
-to the real connection URL of a dedicated empty test database and run pytest
-from `backend`. The fixtures delete application rows in the target database.
-
-Python direct dependency ranges are in requirements.txt and requirements.lock
-records the verified environment.
+The test runner creates and removes a separate database. Your investigations
+remain in the demo database.
 
 ## API and implementation notes
 

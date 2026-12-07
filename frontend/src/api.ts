@@ -1,10 +1,11 @@
 export type User = { id: string; email: string };
+export type Session = { user: User; ai_model: string | null };
 export type Investigation = {
   id: string;
   original_filename: string;
   file_size_bytes: number;
   status: "processing" | "completed" | "failed";
-  ai_status: string;
+  ai_status: "pending" | "completed" | "unavailable" | "failed";
   created_at: string;
   finished_at: string | null;
   results_ready: boolean;
@@ -13,6 +14,9 @@ export type Investigation = {
 };
 export type Detail = Investigation & {
   processing_error: string | null;
+  ai_error: string | null;
+  ai_model: string | null;
+  summary: string | null;
   rejected_line_count: number;
   parse_errors: { line_number: number; message: string }[];
   first_event_at: string | null;

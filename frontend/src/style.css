@@ -652,3 +652,19 @@ tr.flagged-row.active-row {
 .event-findings li {
   margin-bottom: 12px;
 }
+
+.assessment-summary {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ai-option {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.ai-option input {
+  width: auto;
+  margin: 0;
+  accent-color: #146653;
+}
