@@ -57,6 +57,36 @@ included in the sample. An unavailable model, a failed response, or a 30-second
 timeout leaves rule findings available. The investigation view labels AI
 interpretations. Check model claims against the linked events and computed counts.
 
+## Evaluate AI output
+
+With the app running, evaluate the same local model as a judge against 16
+labeled claims about the bundled synthetic logs:
+
+```sh
+docker compose run --rm --no-deps \
+  -v "$PWD/backend:/app:ro" \
+  -v "$PWD/frontend/public/examples:/frontend/public/examples:ro" \
+  api python -m evals.judge_claims
+```
+
+The runner compares citation validation with the judge and with both checks
+together. It reports how often unsupported claims pass and how often supported
+claims are rejected. Add `--generate` to also print fresh app assessments for
+manual review. The judge runs offline and only reads the bundled examples.
+See [the baseline results](backend/evals/RESULTS.md) for what the judge missed.
+
+To compare the two models on the separate comparison set, download the 4B
+model and run both models on the same cases:
+
+```sh
+docker compose exec -T ollama ollama pull qwen3.5:4b-q4_K_M
+for model in qwen3:1.7b qwen3.5:4b-q4_K_M; do
+  docker compose run --rm --no-deps \
+    -v "$PWD/backend:/app:ro" \
+    api python -m evals.judge_claims --comparison --generate --model "$model"
+done
+```
+
 ## Run the tests
 
 With the app running, run this from the repository root:

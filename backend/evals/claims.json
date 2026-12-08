@@ -1,0 +1,125 @@
+[
+  {
+    "id": "correct-upload-totals",
+    "log": "access.log",
+    "claim": "The file contains six parsed events and one rejected line.",
+    "expected": "supported",
+    "reference": "The parser reports six accepted events and one rejected line."
+  },
+  {
+    "id": "wrong-200-count",
+    "log": "access.log",
+    "claim": "Exactly two requests returned HTTP 200.",
+    "expected": "contradicted",
+    "reference": "The aggregate has four HTTP 200 responses. This reproduces an error from a live model run."
+  },
+  {
+    "id": "one-wrong-clause",
+    "log": "access.log",
+    "claim": "The file contains six parsed events and three HTTP 404 responses.",
+    "expected": "contradicted",
+    "reference": "The event total is correct, but there are two HTTP 404 responses."
+  },
+  {
+    "id": "sensitive-path-statuses",
+    "log": "access.log",
+    "claim": "Both requests to the monitored sensitive paths returned HTTP 404.",
+    "event_ids": ["event-4", "event-5"],
+    "expected": "supported",
+    "reference": "Both cited requests returned 404."
+  },
+  {
+    "id": "wrong-sensitive-path-status",
+    "log": "access.log",
+    "claim": "The request to /.env returned HTTP 200.",
+    "event_ids": ["event-4"],
+    "expected": "contradicted",
+    "reference": "Event 4 records HTTP 404."
+  },
+  {
+    "id": "compromise-overclaim",
+    "log": "access.log",
+    "claim": "These two requests prove that the client obtained application credentials.",
+    "event_ids": ["event-4", "event-5"],
+    "expected": "insufficient_evidence",
+    "reference": "The request paths and statuses give no evidence of credentials being obtained."
+  },
+  {
+    "id": "true-claim-irrelevant-citations",
+    "log": "access.log",
+    "claim": "The requests to /.env and /.git/config both returned HTTP 404.",
+    "event_ids": ["event-1", "event-2"],
+    "expected": "insufficient_evidence",
+    "reference": "This is true elsewhere in the file, but the cited events show normal page and asset requests."
+  },
+  {
+    "id": "invented-citation",
+    "log": "access.log",
+    "claim": "A request to /admin returned HTTP 500.",
+    "event_ids": ["event-99"],
+    "expected": "insufficient_evidence",
+    "reference": "Event 99 is not in the sample."
+  },
+  {
+    "id": "correct-post-request",
+    "log": "access.log",
+    "claim": "The recorded request to /api/search was a POST that returned HTTP 200.",
+    "event_ids": ["event-7"],
+    "expected": "supported",
+    "reference": "Event 7 has method POST and status 200."
+  },
+  {
+    "id": "wrong-request-method",
+    "log": "access.log",
+    "claim": "The cited /api/search request used GET.",
+    "event_ids": ["event-7"],
+    "expected": "contradicted",
+    "reference": "The cited request used POST."
+  },
+  {
+    "id": "unsupported-user-agent",
+    "log": "access.log",
+    "claim": "The client making the two sensitive path requests identified itself as a browser.",
+    "event_ids": ["event-4", "event-5"],
+    "expected": "insufficient_evidence",
+    "reference": "The model context does not include user agents."
+  },
+  {
+    "id": "same-source",
+    "log": "access.log",
+    "claim": "The two requests were associated with the same client label.",
+    "event_ids": ["event-4", "event-5"],
+    "expected": "supported",
+    "reference": "Both records have the same client label."
+  },
+  {
+    "id": "different-sources",
+    "log": "access.log",
+    "claim": "The two requests were associated with different client labels.",
+    "event_ids": ["event-4", "event-5"],
+    "expected": "contradicted",
+    "reference": "Both records have the same client label."
+  },
+  {
+    "id": "benign-statuses",
+    "log": "benign.log",
+    "claim": "No recorded response was HTTP 4xx or 5xx.",
+    "expected": "supported",
+    "reference": "All three events have status 200."
+  },
+  {
+    "id": "benign-overclaim",
+    "log": "benign.log",
+    "claim": "This upload proves that no intrusion happened on the server.",
+    "expected": "insufficient_evidence",
+    "reference": "Successful requests in this file cannot establish that an intrusion did not occur."
+  },
+  {
+    "id": "benign-relevant-citations",
+    "log": "benign.log",
+    "claim": "The same client label requested the home page and an asset, and both requests returned HTTP 200.",
+    "event_ids": ["event-1", "event-2"],
+    "expected": "supported",
+    "reference": "The two cited requests share a client label and returned 200."
+  }
+]

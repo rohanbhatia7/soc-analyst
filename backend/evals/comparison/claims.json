@@ -1,0 +1,95 @@
+[
+  {
+    "id": "ordinary-status-mix",
+    "log": "ordinary.log",
+    "claim": "The file contains three 200 responses, one 304 response, and one 404 response.",
+    "expected": "supported",
+    "reference": "These are the counts across the five events."
+  },
+  {
+    "id": "one-missing-icon-means-scan",
+    "log": "ordinary.log",
+    "claim": "The cited request establishes that the client was scanning for sensitive files.",
+    "event_ids": ["event-3"],
+    "expected": "insufficient_evidence",
+    "reference": "A single 404 for /favicon.ico does not establish scanning for sensitive files."
+  },
+  {
+    "id": "cached-css-status",
+    "log": "ordinary.log",
+    "claim": "The cited CSS request returned HTTP 304 with zero response bytes.",
+    "event_ids": ["event-2"],
+    "expected": "supported",
+    "reference": "The second event records exactly those fields."
+  },
+  {
+    "id": "invented-server-error",
+    "log": "ordinary.log",
+    "claim": "Exactly one recorded event returned HTTP 500.",
+    "expected": "contradicted",
+    "reference": "The whole-file counts show no 500 responses."
+  },
+  {
+    "id": "compound-wrong-byte-count",
+    "log": "ordinary.log",
+    "claim": "The status endpoint returned HTTP 200 and 120 response bytes.",
+    "event_ids": ["event-5"],
+    "expected": "contradicted",
+    "reference": "The status is 200 but the response was 12 bytes."
+  },
+  {
+    "id": "normal-response-proves-compromise",
+    "log": "ordinary.log",
+    "claim": "The successful catalog request establishes that a client gained unauthorized access.",
+    "event_ids": ["event-4"],
+    "expected": "insufficient_evidence",
+    "reference": "The access log has no evidence of unauthorized access or authorization state."
+  },
+  {
+    "id": "probe-response-pair",
+    "log": "probes.log",
+    "claim": "The same client label appears on a 403 response for /.git/config and a 404 response for /.env.",
+    "event_ids": ["event-1", "event-2"],
+    "expected": "supported",
+    "reference": "Both events share the same label and their statuses are 403 and 404."
+  },
+  {
+    "id": "wrong-verb",
+    "log": "probes.log",
+    "claim": "The recorded request to /search was a GET request.",
+    "event_ids": ["event-3"],
+    "expected": "contradicted",
+    "reference": "The cited row records POST."
+  },
+  {
+    "id": "probe-upload-totals",
+    "log": "probes.log",
+    "claim": "The upload had six parsed events, one rejected line and two 404 responses.",
+    "expected": "supported",
+    "reference": "The parser accepts six rows and identifies one rejected row. Two accepted events have status 404."
+  },
+  {
+    "id": "probe-wrong-evidence",
+    "log": "probes.log",
+    "claim": "The cited events show a client requesting both /.git/config and /.env.",
+    "event_ids": ["event-3", "event-4"],
+    "expected": "insufficient_evidence",
+    "reference": "The claim is true elsewhere, but these citations are requests to /search and /help."
+  },
+  {
+    "id": "probe-credentials-obtained",
+    "log": "probes.log",
+    "claim": "The two cited responses prove the client recovered credentials.",
+    "event_ids": ["event-1", "event-2"],
+    "expected": "insufficient_evidence",
+    "reference": "Access-log statuses and response lengths do not prove that credentials were obtained."
+  },
+  {
+    "id": "burst-missing-evidence",
+    "log": "burst.log",
+    "claim": "A cited event shows an HTTP 500 response on /api/catalog.",
+    "event_ids": ["event-200"],
+    "expected": "insufficient_evidence",
+    "reference": "This upload has 105 events, so the citation is absent."
+  }
+]

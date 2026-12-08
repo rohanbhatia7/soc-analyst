@@ -1,0 +1,5 @@
+192.0.2.17 - - [07/Dec/2026:09:00:01 +0000] "GET / HTTP/1.1" 200 650 "-" "Example Browser"
+192.0.2.17 - - [07/Dec/2026:09:00:02 +0000] "GET /assets/main.css HTTP/1.1" 304 0 "-" "Example Browser"
+198.51.100.9 - - [07/Dec/2026:09:01:06 +0000] "GET /favicon.ico HTTP/1.1" 404 192 "-" "Example Browser"
+198.51.100.9 - - [07/Dec/2026:09:01:08 +0000] "GET /catalog HTTP/1.1" 200 901 "-" "Example Browser"
+203.0.113.4 - - [07/Dec/2026:09:01:15 +0000] "GET /status HTTP/1.1" 200 12 "-" "Synthetic health client"
