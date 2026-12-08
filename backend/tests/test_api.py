@@ -370,3 +370,62 @@ def test_operational_sample_links_only_matching_log_lines(authenticated):
 
     timeline = authenticated.get(base + "/timeline").json()["buckets"]
     assert [bucket["flagged_event_count"] for bucket in timeline] == [5, 10, 5]
+
+
+def test_registration_signs_in_and_keeps_investigations_private(authenticated):
+    client = authenticated
+    first_id = upload(client).json()["investigation"]["id"]
+    email = "  NEW-ANALYST@example.com "
+    password = "A-long-synthetic-password"
+    registered = client.post(
+        "/api/auth/register", json={"email": email, "password": password}
+    )
+    assert registered.status_code == 201, registered.text
+    assert "HttpOnly" in registered.headers["set-cookie"]
+    user = registered.json()["user"]
+    assert user["email"] == "new-analyst@example.com"
+    assert client.get("/api/auth/me").json()["user"] == user
+    assert client.get("/api/investigations").json()["total"] == 0
+    assert client.get(f"/api/investigations/{first_id}").status_code == 404
+
+    created = upload(client).json()["investigation"]["id"]
+    assert client.post("/api/auth/logout").status_code == 204
+    signed_in = client.post(
+        "/api/auth/login", json={"email": email, "password": password}
+    )
+    assert signed_in.status_code == 200
+    assert signed_in.json()["user"] == user
+    assert client.get(f"/api/investigations/{created}").status_code == 200
+
+
+def test_registration_requires_origin_valid_input_and_unique_email(client):
+    signup = "/api/auth/register"
+    body = {"email": "new-analyst@example.com", "password": "A-long-synthetic-password"}
+    assert (
+        client.post(
+            signup, json=body, headers={"Origin": "http://other.test"}
+        ).status_code
+        == 403
+    )
+    for invalid in [
+        {**body, "email": "not-an-email"},
+        {**body, "email": "bad\x00@example.com"},
+        {**body, "password": "too-short"},
+    ]:
+        assert client.post(signup, json=invalid).status_code == 422
+    assert client.get("/api/auth/me").status_code == 401
+
+    original = client.post(signup, json=body)
+    assert original.status_code == 201
+    previous_cookie = client.cookies.get("soc_session")
+    duplicate = client.post(
+        signup,
+        json={"email": " NEW-ANALYST@EXAMPLE.COM ", "password": "A-different-password"},
+    )
+    assert duplicate.status_code == 409
+    assert client.cookies.get("soc_session") == previous_cookie
+    assert client.get("/api/auth/me").json()["user"] == original.json()["user"]
+    with SessionLocal() as db:
+        account = db.scalar(select(User).where(User.email == body["email"]))
+        assert account.password_hash.startswith("$argon2id$")
+        assert PASSWORDS.verify(account.password_hash, body["password"])

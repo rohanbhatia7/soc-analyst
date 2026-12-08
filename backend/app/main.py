@@ -1,6 +1,7 @@
 import hashlib
 import ipaddress
 import os
+import re
 import secrets
 import uuid
 from contextlib import asynccontextmanager
@@ -19,8 +20,9 @@ from fastapi import (
     Request,
     Response,
 )
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import case, exists, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
 from .db import SessionLocal, get_db
@@ -142,6 +144,41 @@ def login(body: Login, request: Request, response: Response, db: DB):
         raise HTTPException(401, "Invalid email or password.") from None
     if not user:
         raise HTTPException(401, "Invalid email or password.")
+    return start_session(user, request, response, db)
+
+
+class Registration(BaseModel):
+    email: str = Field(max_length=254)
+    password: SecretStr
+
+
+@app.post("/api/auth/register", status_code=201)
+def register(body: Registration, request: Request, response: Response, db: DB):
+    email = body.email.strip().lower()
+    if len(email) > 254 or not re.fullmatch(
+        r"[a-z0-9.!#$%&'*+/=?^_{}|~\x60-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+", email
+    ):
+        raise HTTPException(422, "Enter a valid email address.")
+    password = body.password.get_secret_value()
+    if not 12 <= len(password) <= 128:
+        raise HTTPException(422, "Use a password between 12 and 128 characters.")
+
+    user = User(email=email, password_hash=PASSWORDS.hash(password))
+    db.add(user)
+    try:
+        # The unique constraint also covers concurrent registrations.
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        if db.scalar(select(User.id).where(User.email == email)):
+            raise HTTPException(
+                409, "An account with that email already exists. Sign in instead."
+            ) from None
+        raise
+    return start_session(user, request, response, db)
+
+
+def start_session(user: User, request: Request, response: Response, db: DbSession):
     old = request.cookies.get(COOKIE)
     if old and (old_session := db.get(Session, digest(old))):
         db.delete(old_session)

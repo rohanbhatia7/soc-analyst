@@ -747,3 +747,7 @@ tr.flagged-row.active-row {
   background: #eff5ef;
   border-radius: 6px;
 }
+
+.password-help {
+  margin: -8px 0 0;
+}

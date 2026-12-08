@@ -16,7 +16,7 @@ The script starts the app, PostgreSQL, and Ollama. The first run downloads
 several gigabytes, including the local AI model. Wait for the ready message.
 
 1. Open [http://localhost:5173](http://localhost:5173).
-2. Sign in with `analyst@example.com` and `local-demo-password`.
+2. Select **Create an account**, enter an email and password, and sign in automatically.
 3. Download **Sample with a finding** from the upload panel and upload it.
    Check **Run local AI assessment** if you want an AI summary for that file.
    Every upload runs the detection rules. Downloading a sample only saves the file.
@@ -114,7 +114,7 @@ remain in the demo database.
 
 ## API and implementation notes
 
-Implemented endpoints: `/api/auth/login`, `/api/auth/logout`, `/api/auth/me`,
+Implemented endpoints: `/api/auth/register`, `/api/auth/login`, `/api/auth/logout`, `/api/auth/me`,
 `/api/investigations` (GET/POST), `/api/investigations/{id}`,
 `/api/investigations/{id}/events`, the nested event detail route, and
 `/api/investigations/{id}/findings`, and `/api/investigations/{id}/timeline`. No health or

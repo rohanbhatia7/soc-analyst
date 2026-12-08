@@ -25,14 +25,13 @@ Terminology:
 | Backend | Python + FastAPI, one process |
 | Database | PostgreSQL |
 | File storage | Private local directory backed by a Docker volume |
-| Authentication | Seeded demo user, hashed password, server-side session cookie |
+| Authentication | Account creation, hashed passwords, server-side session cookies |
 | Log format | NGINX combined access logs, `.log` and `.txt` |
 | Analysis | Deterministic rules followed by an LLM assessment and summary |
 | Local setup | Docker Compose |
 
 Use these defaults for implementation. Select an AI provider/model through
-environment configuration and document the actual integration. No registration,
-password reset, roles, live ingestion, multi-format parsing, chat, distributed job
+environment configuration and document the actual integration. No password reset, roles, live ingestion, multi-format parsing, chat, distributed job
 queue, audit/version tracking, automated remediation, or cross-file correlation.
 Deployment is optional after the local application works. Limit product features
 to the assessment requirements and bonuses; implementation details should only
@@ -51,7 +50,8 @@ support those workflows.
 
 ### Authentication
 
-- Login/logout with an idempotently seeded demo account; no registration screen.
+- Users create an account by email and password, then sign in and out.
+- The sign-in page starts with blank fields and does not display demo credentials.
 - Protect investigations and all nested API routes using session authentication.
 - Only the uploader can access an investigation, its events, and its findings.
 
@@ -322,7 +322,7 @@ finding and its links in the same transaction.
 - UUIDs are strings; timestamps are RFC 3339 UTC strings ending in Z. Required
   nullable fields are returned as null. API models below define response shapes;
   the database may contain fewer columns because some fields are derived.
-- Every route except login requires a session. Return 401 for missing or
+- Every route except login and registration requires a session. Return 401 for missing or
   expired sessions; 404 for missing resources or resources owned by another user.
 - Use `soc_session` cookie, HttpOnly, SameSite=Strict, Path=/, Max-Age=28800;
   Secure under HTTPS. Vite proxies `/api`; browser uses same-origin requests.
@@ -509,6 +509,19 @@ Path: investigation UUID. Query: page, page_size. Return 200 Page<Finding>, orde
 severity (critical, high, medium, low), confidence DESC, id ASC. No extra filters.
 Derive first/last evidence time and evidence count from linked events. Retrieve
 evidence through `/events?finding_id={id}`. Benign analysis can return no findings.
+
+
+### 6.12 `POST /api/auth/register`
+
+Input: application/json, same Origin requirement as login, body
+`{email: string, password: string}`. Trim and lowercase the email. Accept a
+conventional email address of at most 254 characters and a password of 12–128
+characters. Return 422 for invalid input and 409 if the normalized email already
+exists.
+
+Return 201 `{user: User, ai_model: string | null}` and set the same session cookie
+as login. Store an Argon2id password hash. Account creation and session creation
+commit together.
 
 ## 7. Verification and completion criteria
 

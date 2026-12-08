@@ -38,7 +38,8 @@ function App() {
   const [localModel, setLocalModel] = useState<string | null>(null);
   const [useAi, setUseAi] = useState(false);
   const [error, setError] = useState("");
-  const [email, setEmail] = useState("analyst@example.com");
+  const [creatingAccount, setCreatingAccount] = useState(false);
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [uploads, setUploads] = useState<Page<Investigation> | null>(null);
@@ -227,18 +228,22 @@ function App() {
     }
   }
 
-  async function login(e: FormEvent) {
+  async function submitAuth(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError("");
     try {
-      const r = await api<Session>("/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      });
+      const r = await api<Session>(
+        creatingAccount ? "/auth/register" : "/auth/login",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password }),
+        },
+      );
       setUser(r.user);
       setLocalModel(r.ai_model);
+      setCreatingAccount(false);
       setPassword("");
     } catch (e) {
       fail(e);
@@ -279,6 +284,7 @@ function App() {
     try {
       await api<void>("/auth/logout", { method: "POST" });
       setUser(null);
+      setEmail("");
       setLocalModel(null);
       setUseAi(false);
       setSelected(null);
@@ -304,14 +310,14 @@ function App() {
           <div className="brand">
             <span className="logo">S</span>SOC ANALYST
           </div>
-          <h1>Investigate with clarity.</h1>
-          <p className="muted">Turn access logs into events you can inspect.</p>
-          <form onSubmit={login}>
+          <h1>{creatingAccount ? "Create account" : "Sign in"}</h1>
+          <form onSubmit={submitAuth}>
             <label>
               Email
               <input
                 type="email"
                 autoComplete="username"
+                maxLength={254}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
@@ -321,14 +327,30 @@ function App() {
               Password
               <input
                 type="password"
-                autoComplete="current-password"
+                autoComplete={
+                  creatingAccount ? "new-password" : "current-password"
+                }
+                minLength={creatingAccount ? 12 : undefined}
+                maxLength={128}
+                aria-describedby={creatingAccount ? "password-help" : undefined}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
               />
             </label>
+            {creatingAccount && (
+              <p id="password-help" className="muted small password-help">
+                Use at least 12 characters.
+              </p>
+            )}
             <button disabled={busy}>
-              {busy ? "Signing in…" : "Sign in →"}
+              {creatingAccount
+                ? busy
+                  ? "Creating account…"
+                  : "Create account"
+                : busy
+                  ? "Signing in…"
+                  : "Sign in"}
             </button>
           </form>
           {error && (
@@ -336,11 +358,18 @@ function App() {
               {error}
             </p>
           )}
-          <p className="muted small">
-            Local demo: analyst@example.com
-            <br />
-            Password: local-demo-password
-          </p>
+          <button
+            className="secondary"
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setCreatingAccount((current) => !current);
+              setPassword("");
+              setError("");
+            }}
+          >
+            {creatingAccount ? "Back to sign in" : "Create an account"}
+          </button>
         </div>
       </main>
     );
