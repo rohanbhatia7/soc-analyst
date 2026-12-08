@@ -13,7 +13,7 @@ from uuid import uuid4
 import httpx
 from pydantic import BaseModel, ConfigDict
 
-from app.assessment import OLLAMA_URL, TIMEOUT_SECONDS, assess, build_sample
+from app.assessment import OLLAMA_URL, assess, build_sample
 from app.detection import detect
 from app.models import Event
 from app.parser import parse_log
@@ -21,6 +21,7 @@ from app.parser import parse_log
 EXAMPLES = Path("/frontend/public/examples")
 FIXTURES = Path(__file__).with_name("claims.json")
 COMPARISON = Path(__file__).with_name("comparison")
+BENCHMARK_TIMEOUT_SECONDS = 30
 Verdict = Literal["supported", "contradicted", "insufficient_evidence"]
 INSTRUCTIONS = (
     "Evaluate whether the claim is established by the supplied evidence. "
@@ -63,7 +64,7 @@ def judge_input(case, context):
 
 
 async def judge(client, model, packet):
-    async with asyncio.timeout(TIMEOUT_SECONDS):
+    async with asyncio.timeout(BENCHMARK_TIMEOUT_SECONDS):
         response = await client.post(
             OLLAMA_URL,
             json={
@@ -124,7 +125,9 @@ async def run(model, generate, comparison):
         for name in dict.fromkeys(case["log"] for case in cases)
     }
     rows = []
-    async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS, trust_env=False) as client:
+    async with httpx.AsyncClient(
+        timeout=BENCHMARK_TIMEOUT_SECONDS, trust_env=False
+    ) as client:
         for case in cases:
             context, event_ids = contexts[case["log"]]
             citations_valid = all(ref in event_ids for ref in case.get("event_ids", []))
@@ -159,7 +162,10 @@ async def run(model, generate, comparison):
             started = perf_counter()
             try:
                 result = await assess(
-                    model, json.dumps(context, separators=(",", ":")), event_ids
+                    model,
+                    json.dumps(context, separators=(",", ":")),
+                    event_ids,
+                    timeout_seconds=BENCHMARK_TIMEOUT_SECONDS,
                 )
             except (httpx.HTTPError, TimeoutError, KeyError, ValueError) as exc:
                 generation_failed = True

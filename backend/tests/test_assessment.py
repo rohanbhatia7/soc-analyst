@@ -128,6 +128,8 @@ def test_assessment_persists_or_preserves_rules(authenticated, monkeypatch, mode
     else:
         assert detail["ai_status"] == "failed" and detail["summary"] is None
         assert detail["ai_error"] and "fake provider error" not in detail["ai_error"]
+        if mode == "timeout":
+            assert "within 60 seconds" in detail["ai_error"]
         assert len(findings) == 1
 
 

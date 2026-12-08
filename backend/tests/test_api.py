@@ -339,3 +339,34 @@ def test_timeline_rejects_unready_and_foreign_investigations(authenticated):
         json={"email": "second-user@example.com", "password": "other-password"},
     )
     assert authenticated.get(path).status_code == 404
+
+
+def test_operational_sample_links_only_matching_log_lines(authenticated):
+    sample = Path("../frontend/public/examples/operational-patterns.log").read_bytes()
+    response = upload(authenticated, sample, "operational-patterns.log")
+    assert response.status_code == 202, response.text
+    inv_id = response.json()["investigation"]["id"]
+    base = f"/api/investigations/{inv_id}"
+    detail = authenticated.get(base).json()
+    assert detail["status"] == "completed" and detail["event_count"] == 25
+    assert detail["finding_count"] == 3 and detail["flagged_event_count"] == 20
+
+    expected = {
+        "Repeated authentication rejections": (list(range(2, 7)), {401}),
+        "Repeated rate limiting": (list(range(8, 18)), {429}),
+        "Server error spike": (list(range(19, 24)), {500, 502, 503, 504}),
+    }
+    findings = authenticated.get(base + "/findings").json()["items"]
+    assert {finding["title"] for finding in findings} == set(expected)
+    for finding in findings:
+        line_numbers, statuses = expected[finding["title"]]
+        evidence = authenticated.get(
+            base + "/events", params={"finding_id": finding["id"]}
+        ).json()
+        assert finding["source"] == "rule"
+        assert evidence["total"] == finding["evidence_count"] == len(line_numbers)
+        assert [row["line_number"] for row in evidence["items"]] == line_numbers
+        assert {row["status_code"] for row in evidence["items"]} == statuses
+
+    timeline = authenticated.get(base + "/timeline").json()["buckets"]
+    assert [bucket["flagged_event_count"] for bucket in timeline] == [5, 10, 5]

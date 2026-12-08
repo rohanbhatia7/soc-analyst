@@ -5,7 +5,7 @@ from pathlib import Path
 
 import httpx
 
-from .assessment import assess, build_sample
+from .assessment import ASSESSMENT_TIMEOUT_SECONDS, assess, build_sample
 from .db import SessionLocal
 from .detection import detect
 from .models import Event, Finding, FindingEvent, Investigation, now
@@ -123,7 +123,7 @@ def finish_assessment(investigation_id, model, events, matches, rejected_count):
             inv = db.get(Investigation, investigation_id)
             inv.ai_status = "failed"
             if isinstance(error, (TimeoutError, httpx.TimeoutException)):
-                inv.ai_error = "The local model did not respond within 30 seconds."
+                inv.ai_error = f"The local model did not respond within {ASSESSMENT_TIMEOUT_SECONDS} seconds."
             else:
                 inv.ai_error = "The local model could not return a valid assessment."
             inv.status = "completed"

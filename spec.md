@@ -86,16 +86,25 @@ support those workflows.
 
 - Parse/count/detect rules deterministically; keep thresholds as constants in one
   module. Document thresholds and confidence rationale in README.
-- Initial rules, per source IP in epoch-aligned 60-second windows:
-  - At least 100 requests: high-volume activity, medium severity, confidence 0.7.
-  - At least 20 distinct request paths returning 404: possible path scanning,
-    medium severity, confidence 0.8.
+- Rules use epoch-aligned 60-second windows:
+  - At least 100 requests from one IP: high-volume activity, medium severity,
+    confidence 0.7.
+  - At least 20 distinct request paths returning 404 from one IP: possible path
+    scanning, medium severity, confidence 0.8.
   - Any request to `/.env`, `/.git/config`, `/wp-config.php`, or `/etc/passwd`:
-    sensitive-path probe, medium severity, confidence 0.8.
+    sensitive-path probe, grouped by IP, medium severity, confidence 0.8.
+  - At least 5 HTTP 401 responses for one IP on the same monitored login path
+    (`/login` or `/api/login`): repeated authentication rejections, medium
+    severity, confidence 0.8. The finding reports the observed HTTP responses.
+  - At least 10 HTTP 429 responses for one IP, across paths: repeated rate
+    limiting, medium severity, confidence 0.8.
+  - At least 5 HTTP 5xx responses on one path across at least 3 source IPs:
+    server error spike, medium severity, confidence 0.8. The finding reports a
+    service anomaly and leaves its cause open.
 - Match paths after removing the query string, without fetching URLs. Keep matching
   case-sensitive. Group sensitive-path matches by IP/window into one finding.
-  Link all matching events for each rule, without duplicating links. Do not
-  implement unsuccessful-login inference or statistical models in this release.
+  Link all matching events for each rule, without duplicating links. Leave
+  authentication cause and statistical response-size baselines outside this scope.
 - Rules flag indicators, not proof of compromise. Confidence is an explanatory
   evidence-strength score, not a calibrated probability of attack.
 - Give the LLM overall counts, up to 20 top client labels by request count, up to
@@ -117,7 +126,7 @@ support those workflows.
   investigation. Reject the AI response on validation failure; preserve rule results.
 - Treat log text as data, not instructions. Do not give the model tools or execute
   generated commands. Distinguish AI interpretations from rule findings in the UI.
-- Use a 30-second request timeout and no automatic retries for this prototype.
+- Use a 60-second request timeout and no automatic retries for this prototype.
   Missing AI configuration skips AI; provider/validation failure reports an error.
   Neither prevents browsing parsed events and rule findings.
 

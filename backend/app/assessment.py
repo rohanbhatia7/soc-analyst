@@ -13,7 +13,7 @@ from .detection import RuleMatch, request_path
 from .models import Event
 
 OLLAMA_URL = "http://ollama:11434/api/chat"
-TIMEOUT_SECONDS = 30
+ASSESSMENT_TIMEOUT_SECONDS = 60
 MAX_SAMPLE_BYTES = 64 * 1024
 MAX_EVENTS = 200
 INSTRUCTIONS = (
@@ -119,10 +119,16 @@ def build_sample(
             summaries.pop()
 
 
-async def assess(model: str, sample: str, allowed_ids: Collection[str]) -> Assessment:
+async def assess(
+    model: str,
+    sample: str,
+    allowed_ids: Collection[str],
+    *,
+    timeout_seconds: int = ASSESSMENT_TIMEOUT_SECONDS,
+) -> Assessment:
     async with (
-        asyncio.timeout(TIMEOUT_SECONDS),
-        AsyncClient(timeout=TIMEOUT_SECONDS, trust_env=False) as client,
+        asyncio.timeout(timeout_seconds),
+        AsyncClient(timeout=timeout_seconds, trust_env=False) as client,
     ):
         response = await client.post(
             OLLAMA_URL,

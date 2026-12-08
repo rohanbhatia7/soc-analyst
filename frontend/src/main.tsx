@@ -432,6 +432,13 @@ function App() {
               <a className="sample" href="/examples/access.log" download>
                 ↓ Download sample with a finding
               </a>
+              <a
+                className="sample"
+                href="/examples/operational-patterns.log"
+                download
+              >
+                ↓ Download sample with three findings
+              </a>
               <a className="sample" href="/examples/benign.log" download>
                 ↓ Download benign sample
               </a>
