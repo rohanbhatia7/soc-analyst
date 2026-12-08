@@ -42,7 +42,11 @@ class Judgment(BaseModel):
     reason: str
 
 
+# Evidence preparation
+
+
 def load_context(path):
+    """Parse a synthetic log into the same evidence sample used by the app."""
     rows, errors = parse_log(path.read_text())
     events = [Event(id=uuid4(), **row) for row in rows]
     payload, event_ids = build_sample(events, detect(events), len(errors))
@@ -50,6 +54,7 @@ def load_context(path):
 
 
 def judge_input(case, context):
+    """Build a judge prompt from a single claim and its permitted evidence."""
     if "event_ids" not in case:
         return {"kind": "summary", "claim": case["claim"], "evidence": context}
     by_id = {event["id"]: event for event in context["sampled_events"]}
@@ -63,7 +68,11 @@ def judge_input(case, context):
     }
 
 
+# Judge calls and scoring
+
+
 async def judge(client, model, packet):
+    """Ask the local model to judge one evidence packet and validate the reply."""
     async with asyncio.timeout(BENCHMARK_TIMEOUT_SECONDS):
         response = await client.post(
             OLLAMA_URL,
@@ -90,6 +99,7 @@ async def judge(client, model, packet):
 
 
 def print_metrics(rows):
+    """Print coverage, agreement, and acceptance rates for each validation strategy."""
     evaluable = [row for row in rows if row["judgment"] is not None]
     print(f"Judge coverage: {len(evaluable)}/{len(rows)}")
     if evaluable:
@@ -116,7 +126,11 @@ def print_metrics(rows):
         )
 
 
+# Benchmark orchestration
+
+
 async def run(model, generate, comparison):
+    """Run the selected suite and return a failing status if an inference call fails."""
     fixtures = COMPARISON / "claims.json" if comparison else FIXTURES
     log_dir = COMPARISON if comparison else EXAMPLES
     cases = json.loads(fixtures.read_text())
@@ -179,6 +193,9 @@ async def run(model, generate, comparison):
                     flush=True,
                 )
     return int(generation_failed or any(row["judgment"] is None for row in rows))
+
+
+# Command-line entry point
 
 
 if __name__ == "__main__":

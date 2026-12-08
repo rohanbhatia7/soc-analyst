@@ -15,7 +15,13 @@ logger = logging.getLogger(__name__)
 
 
 def process_investigation(investigation_id, upload_dir, model: str):
-    """Own session: background tasks must not reuse request sessions."""
+    """Process the saved upload for an investigation in the background.
+
+    Open a fresh database session and commit parsed events and rule findings
+    together. When a model is configured, make the rule results readable
+    before starting AI assessment. A parsing or persistence error records a
+    failed investigation.
+    """
     try:
         with SessionLocal() as db:
             inv = db.get(Investigation, investigation_id)
@@ -82,6 +88,11 @@ def process_investigation(investigation_id, upload_dir, model: str):
 
 
 def finish_assessment(investigation_id, model, events, matches, rejected_count):
+    """Run local AI on the parsed events and update the investigation.
+
+    Store the summary, findings, and evidence links together. On failure,
+    record the AI error and leave the committed rule results available.
+    """
     # The rule transaction has committed and released its connection. Results are
     # readable even if the model times out or the second transaction rolls back.
     try:

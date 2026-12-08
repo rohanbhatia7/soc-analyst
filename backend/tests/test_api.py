@@ -16,6 +16,9 @@ def upload(client, data=SAMPLE, name="access.log"):
     )
 
 
+# Authentication and investigation ownership
+
+
 def test_sessions_and_origin(client):
     assert client.get("/api/investigations").status_code == 401
     assert (
@@ -48,6 +51,113 @@ def test_sessions_and_origin(client):
     assert client.post("/api/auth/logout").status_code == 204
     assert client.get("/api/auth/me").status_code == 401
     assert client.post("/api/auth/logout").status_code == 401
+
+
+def test_expiry(authenticated):
+    with SessionLocal() as db:
+        session = db.scalar(select(Session))
+        session.expires_at = now() - timedelta(seconds=1)
+        db.commit()
+    assert authenticated.get("/api/auth/me").status_code == 401
+
+
+def test_registration_signs_in_and_keeps_investigations_private(authenticated):
+    client = authenticated
+    first_id = upload(client).json()["investigation"]["id"]
+    email = "  NEW-ANALYST@example.com "
+    password = "A-long-synthetic-password"
+    registered = client.post(
+        "/api/auth/register", json={"email": email, "password": password}
+    )
+    assert registered.status_code == 201, registered.text
+    assert "HttpOnly" in registered.headers["set-cookie"]
+    user = registered.json()["user"]
+    assert user["email"] == "new-analyst@example.com"
+    assert client.get("/api/auth/me").json()["user"] == user
+    assert client.get("/api/investigations").json()["total"] == 0
+    assert client.get(f"/api/investigations/{first_id}").status_code == 404
+
+    created = upload(client).json()["investigation"]["id"]
+    assert client.post("/api/auth/logout").status_code == 204
+    signed_in = client.post(
+        "/api/auth/login", json={"email": email, "password": password}
+    )
+    assert signed_in.status_code == 200
+    assert signed_in.json()["user"] == user
+    assert client.get(f"/api/investigations/{created}").status_code == 200
+
+
+def test_registration_requires_origin_valid_input_and_unique_email(client):
+    signup = "/api/auth/register"
+    body = {"email": "new-analyst@example.com", "password": "A-long-synthetic-password"}
+    assert (
+        client.post(
+            signup, json=body, headers={"Origin": "http://other.test"}
+        ).status_code
+        == 403
+    )
+    for invalid in [
+        {**body, "email": "not-an-email"},
+        {**body, "email": "bad\x00@example.com"},
+        {**body, "password": "too-short"},
+    ]:
+        assert client.post(signup, json=invalid).status_code == 422
+    assert client.get("/api/auth/me").status_code == 401
+
+    original = client.post(signup, json=body)
+    assert original.status_code == 201
+    previous_cookie = client.cookies.get("soc_session")
+    duplicate = client.post(
+        signup,
+        json={"email": " NEW-ANALYST@EXAMPLE.COM ", "password": "A-different-password"},
+    )
+    assert duplicate.status_code == 409
+    assert client.cookies.get("soc_session") == previous_cookie
+    assert client.get("/api/auth/me").json()["user"] == original.json()["user"]
+    with SessionLocal() as db:
+        account = db.scalar(select(User).where(User.email == body["email"]))
+        assert account.password_hash.startswith("$argon2id$")
+        assert PASSWORDS.verify(account.password_hash, body["password"])
+
+
+def test_ownership(authenticated):
+    client = authenticated
+    first = upload(client).json()["investigation"]["id"]
+    event = client.get(f"/api/investigations/{first}/events").json()["items"][0]["id"]
+    finding = client.get(f"/api/investigations/{first}/findings").json()["items"][0][
+        "id"
+    ]
+    second = upload(client).json()["investigation"]["id"]
+    assert (
+        client.get(
+            f"/api/investigations/{second}/events", params={"finding_id": finding}
+        ).status_code
+        == 404
+    )
+    assert client.get(f"/api/investigations/{second}/events/{event}").status_code == 404
+    with SessionLocal() as db:
+        db.add(
+            User(
+                email="other@example.com",
+                password_hash=PASSWORDS.hash("other-password"),
+            )
+        )
+        db.commit()
+    client.post(
+        "/api/auth/login",
+        json={"email": "other@example.com", "password": "other-password"},
+    )
+    assert client.get("/api/investigations").json()["total"] == 0
+    for path in [
+        f"/investigations/{first}",
+        f"/investigations/{first}/events",
+        f"/investigations/{first}/findings",
+        f"/investigations/{first}/events/{event}",
+    ]:
+        assert client.get("/api" + path).status_code == 404
+
+
+# Upload validation and processing
 
 
 def test_upload_parse_filters_and_persistence(authenticated):
@@ -105,43 +215,6 @@ def test_upload_parse_filters_and_persistence(authenticated):
     assert client.get(f"/api/investigations/{id}").json()["event_count"] == 6
 
 
-def test_ownership(authenticated):
-    client = authenticated
-    first = upload(client).json()["investigation"]["id"]
-    event = client.get(f"/api/investigations/{first}/events").json()["items"][0]["id"]
-    finding = client.get(f"/api/investigations/{first}/findings").json()["items"][0][
-        "id"
-    ]
-    second = upload(client).json()["investigation"]["id"]
-    assert (
-        client.get(
-            f"/api/investigations/{second}/events", params={"finding_id": finding}
-        ).status_code
-        == 404
-    )
-    assert client.get(f"/api/investigations/{second}/events/{event}").status_code == 404
-    with SessionLocal() as db:
-        db.add(
-            User(
-                email="other@example.com",
-                password_hash=PASSWORDS.hash("other-password"),
-            )
-        )
-        db.commit()
-    client.post(
-        "/api/auth/login",
-        json={"email": "other@example.com", "password": "other-password"},
-    )
-    assert client.get("/api/investigations").json()["total"] == 0
-    for path in [
-        f"/investigations/{first}",
-        f"/investigations/{first}/events",
-        f"/investigations/{first}/findings",
-        f"/investigations/{first}/events/{event}",
-    ]:
-        assert client.get("/api" + path).status_code == 404
-
-
 def test_invalid_uploads(authenticated):
     for data, name, status in [
         (b"", "empty.log", 422),
@@ -178,14 +251,6 @@ def test_filename_and_html(authenticated):
     )
 
 
-def test_expiry(authenticated):
-    with SessionLocal() as db:
-        session = db.scalar(select(Session))
-        session.expires_at = now() - timedelta(seconds=1)
-        db.commit()
-    assert authenticated.get("/api/auth/me").status_code == 401
-
-
 def test_exactly_one_file(authenticated):
     assert (
         authenticated.post(
@@ -200,18 +265,6 @@ def test_exactly_one_file(authenticated):
         ).status_code
         == 422
     )
-
-
-def test_schema_matches_migration(client):
-    from alembic.autogenerate import compare_metadata
-    from alembic.migration import MigrationContext
-    from app.db import Base, engine
-
-    with engine.connect() as connection:
-        assert (
-            compare_metadata(MigrationContext.configure(connection), Base.metadata)
-            == []
-        )
 
 
 def test_restart_recovers_interrupted_work(authenticated):
@@ -242,6 +295,9 @@ def test_restart_recovers_interrupted_work(authenticated):
                 )
                 is not None
             )
+
+
+# Findings, evidence, and the timeline
 
 
 def test_findings_link_to_persisted_evidence(authenticated):
@@ -280,6 +336,37 @@ def test_benign_upload_has_no_findings(authenticated):
     assert response.status_code == 200
     assert response.json()["items"] == []
     assert authenticated.get(base).json()["flagged_event_count"] == 0
+
+
+def test_operational_sample_links_only_matching_log_lines(authenticated):
+    sample = Path("../frontend/public/examples/operational-patterns.log").read_bytes()
+    response = upload(authenticated, sample, "operational-patterns.log")
+    assert response.status_code == 202, response.text
+    inv_id = response.json()["investigation"]["id"]
+    base = f"/api/investigations/{inv_id}"
+    detail = authenticated.get(base).json()
+    assert detail["status"] == "completed" and detail["event_count"] == 25
+    assert detail["finding_count"] == 3 and detail["flagged_event_count"] == 20
+
+    expected = {
+        "Repeated authentication rejections": (list(range(2, 7)), {401}),
+        "Repeated rate limiting": (list(range(8, 18)), {429}),
+        "Server error spike": (list(range(19, 24)), {500, 502, 503, 504}),
+    }
+    findings = authenticated.get(base + "/findings").json()["items"]
+    assert {finding["title"] for finding in findings} == set(expected)
+    for finding in findings:
+        line_numbers, statuses = expected[finding["title"]]
+        evidence = authenticated.get(
+            base + "/events", params={"finding_id": finding["id"]}
+        ).json()
+        assert finding["source"] == "rule"
+        assert evidence["total"] == finding["evidence_count"] == len(line_numbers)
+        assert [row["line_number"] for row in evidence["items"]] == line_numbers
+        assert {row["status_code"] for row in evidence["items"]} == statuses
+
+    timeline = authenticated.get(base + "/timeline").json()["buckets"]
+    assert [bucket["flagged_event_count"] for bucket in timeline] == [5, 10, 5]
 
 
 def test_timeline_matches_event_filters_and_counts_each_flag_once(authenticated):
@@ -341,91 +428,16 @@ def test_timeline_rejects_unready_and_foreign_investigations(authenticated):
     assert authenticated.get(path).status_code == 404
 
 
-def test_operational_sample_links_only_matching_log_lines(authenticated):
-    sample = Path("../frontend/public/examples/operational-patterns.log").read_bytes()
-    response = upload(authenticated, sample, "operational-patterns.log")
-    assert response.status_code == 202, response.text
-    inv_id = response.json()["investigation"]["id"]
-    base = f"/api/investigations/{inv_id}"
-    detail = authenticated.get(base).json()
-    assert detail["status"] == "completed" and detail["event_count"] == 25
-    assert detail["finding_count"] == 3 and detail["flagged_event_count"] == 20
-
-    expected = {
-        "Repeated authentication rejections": (list(range(2, 7)), {401}),
-        "Repeated rate limiting": (list(range(8, 18)), {429}),
-        "Server error spike": (list(range(19, 24)), {500, 502, 503, 504}),
-    }
-    findings = authenticated.get(base + "/findings").json()["items"]
-    assert {finding["title"] for finding in findings} == set(expected)
-    for finding in findings:
-        line_numbers, statuses = expected[finding["title"]]
-        evidence = authenticated.get(
-            base + "/events", params={"finding_id": finding["id"]}
-        ).json()
-        assert finding["source"] == "rule"
-        assert evidence["total"] == finding["evidence_count"] == len(line_numbers)
-        assert [row["line_number"] for row in evidence["items"]] == line_numbers
-        assert {row["status_code"] for row in evidence["items"]} == statuses
-
-    timeline = authenticated.get(base + "/timeline").json()["buckets"]
-    assert [bucket["flagged_event_count"] for bucket in timeline] == [5, 10, 5]
+# Database schema
 
 
-def test_registration_signs_in_and_keeps_investigations_private(authenticated):
-    client = authenticated
-    first_id = upload(client).json()["investigation"]["id"]
-    email = "  NEW-ANALYST@example.com "
-    password = "A-long-synthetic-password"
-    registered = client.post(
-        "/api/auth/register", json={"email": email, "password": password}
-    )
-    assert registered.status_code == 201, registered.text
-    assert "HttpOnly" in registered.headers["set-cookie"]
-    user = registered.json()["user"]
-    assert user["email"] == "new-analyst@example.com"
-    assert client.get("/api/auth/me").json()["user"] == user
-    assert client.get("/api/investigations").json()["total"] == 0
-    assert client.get(f"/api/investigations/{first_id}").status_code == 404
+def test_schema_matches_migration(client):
+    from alembic.autogenerate import compare_metadata
+    from alembic.migration import MigrationContext
+    from app.db import Base, engine
 
-    created = upload(client).json()["investigation"]["id"]
-    assert client.post("/api/auth/logout").status_code == 204
-    signed_in = client.post(
-        "/api/auth/login", json={"email": email, "password": password}
-    )
-    assert signed_in.status_code == 200
-    assert signed_in.json()["user"] == user
-    assert client.get(f"/api/investigations/{created}").status_code == 200
-
-
-def test_registration_requires_origin_valid_input_and_unique_email(client):
-    signup = "/api/auth/register"
-    body = {"email": "new-analyst@example.com", "password": "A-long-synthetic-password"}
-    assert (
-        client.post(
-            signup, json=body, headers={"Origin": "http://other.test"}
-        ).status_code
-        == 403
-    )
-    for invalid in [
-        {**body, "email": "not-an-email"},
-        {**body, "email": "bad\x00@example.com"},
-        {**body, "password": "too-short"},
-    ]:
-        assert client.post(signup, json=invalid).status_code == 422
-    assert client.get("/api/auth/me").status_code == 401
-
-    original = client.post(signup, json=body)
-    assert original.status_code == 201
-    previous_cookie = client.cookies.get("soc_session")
-    duplicate = client.post(
-        signup,
-        json={"email": " NEW-ANALYST@EXAMPLE.COM ", "password": "A-different-password"},
-    )
-    assert duplicate.status_code == 409
-    assert client.cookies.get("soc_session") == previous_cookie
-    assert client.get("/api/auth/me").json()["user"] == original.json()["user"]
-    with SessionLocal() as db:
-        account = db.scalar(select(User).where(User.email == body["email"]))
-        assert account.password_hash.startswith("$argon2id$")
-        assert PASSWORDS.verify(account.password_hash, body["password"])
+    with engine.connect() as connection:
+        assert (
+            compare_metadata(MigrationContext.configure(connection), Base.metadata)
+            == []
+        )

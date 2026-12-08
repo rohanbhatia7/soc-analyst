@@ -486,6 +486,10 @@ footer {
   gap: 18px;
   margin: 28px 0 20px;
 }
+.password-help {
+  margin: -8px 0 0;
+}
+
 @media (max-width: 1050px) {
   .workspace {
     padding: 24px;
@@ -746,8 +750,4 @@ tr.flagged-row.active-row {
   padding: 10px 12px;
   background: #eff5ef;
   border-radius: 6px;
-}
-
-.password-help {
-  margin: -8px 0 0;
 }

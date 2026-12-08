@@ -1,0 +1,9 @@
+"""Validation limits shared by API, parser, model output, and database mappings."""
+
+MAX_UPLOAD_SIZE_MIB = 10
+MAX_UPLOAD_BYTES = MAX_UPLOAD_SIZE_MIB * 1024**2
+MAX_FILENAME_LENGTH = 255
+MAX_EMAIL_LENGTH = 254
+MAX_FINDING_TITLE_LENGTH = 160
+MIN_HTTP_STATUS = 100
+MAX_HTTP_STATUS = 599

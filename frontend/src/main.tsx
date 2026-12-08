@@ -12,6 +12,7 @@ import {
   type Session,
   type TimelineBucket,
 } from "./api";
+import { AuthForm } from "./AuthForm";
 import { FindingLabels, Findings } from "./Findings";
 import { Timeline } from "./Timeline";
 import "./style.css";
@@ -38,9 +39,6 @@ function App() {
   const [localModel, setLocalModel] = useState<string | null>(null);
   const [useAi, setUseAi] = useState(false);
   const [error, setError] = useState("");
-  const [creatingAccount, setCreatingAccount] = useState(false);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [uploads, setUploads] = useState<Page<Investigation> | null>(null);
   const [listPage, setListPage] = useState(1);
@@ -71,6 +69,7 @@ function App() {
       err instanceof Error ? err.message : "Could not reach the server.",
     );
   }, []);
+  // Restore the session before loading workspace data.
   useEffect(() => {
     api<Session>("/auth/me")
       .then((r) => {
@@ -83,6 +82,7 @@ function App() {
       .finally(() => setChecking(false));
   }, [fail]);
 
+  // Load the investigation list, selected investigation, and event page.
   const loadUploads = useCallback(async () => {
     const result = await api<Page<Investigation>>(
       `/investigations?page=${listPage}&page_size=10`,
@@ -179,6 +179,7 @@ function App() {
     fail,
   ]);
 
+  // Investigation navigation and filters
   function resetEventView() {
     setEvents(null);
     setEventPage(1);
@@ -228,29 +229,7 @@ function App() {
     }
   }
 
-  async function submitAuth(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const r = await api<Session>(
-        creatingAccount ? "/auth/register" : "/auth/login",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email, password }),
-        },
-      );
-      setUser(r.user);
-      setLocalModel(r.ai_model);
-      setCreatingAccount(false);
-      setPassword("");
-    } catch (e) {
-      fail(e);
-    } finally {
-      setBusy(false);
-    }
-  }
+  // Upload and session actions
   async function upload(e: FormEvent) {
     e.preventDefault();
     if (!file) return;
@@ -284,7 +263,6 @@ function App() {
     try {
       await api<void>("/auth/logout", { method: "POST" });
       setUser(null);
-      setEmail("");
       setLocalModel(null);
       setUseAi(false);
       setSelected(null);
@@ -303,76 +281,19 @@ function App() {
         <p role="status">Connecting to workspace…</p>
       </main>
     );
-  if (!user)
+  if (!user) {
     return (
-      <main className="login">
-        <div className="login-card">
-          <div className="brand">
-            <span className="logo">S</span>SOC ANALYST
-          </div>
-          <h1>{creatingAccount ? "Create account" : "Sign in"}</h1>
-          <form onSubmit={submitAuth}>
-            <label>
-              Email
-              <input
-                type="email"
-                autoComplete="username"
-                maxLength={254}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-              />
-            </label>
-            <label>
-              Password
-              <input
-                type="password"
-                autoComplete={
-                  creatingAccount ? "new-password" : "current-password"
-                }
-                minLength={creatingAccount ? 12 : undefined}
-                maxLength={128}
-                aria-describedby={creatingAccount ? "password-help" : undefined}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
-            </label>
-            {creatingAccount && (
-              <p id="password-help" className="muted small password-help">
-                Use at least 12 characters.
-              </p>
-            )}
-            <button disabled={busy}>
-              {creatingAccount
-                ? busy
-                  ? "Creating account…"
-                  : "Create account"
-                : busy
-                  ? "Signing in…"
-                  : "Sign in"}
-            </button>
-          </form>
-          {error && (
-            <p role="alert" className="error">
-              {error}
-            </p>
-          )}
-          <button
-            className="secondary"
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              setCreatingAccount((current) => !current);
-              setPassword("");
-              setError("");
-            }}
-          >
-            {creatingAccount ? "Back to sign in" : "Create an account"}
-          </button>
-        </div>
-      </main>
+      <AuthForm
+        error={error}
+        onClearError={() => setError("")}
+        onError={fail}
+        onAuthenticated={({ user, ai_model }) => {
+          setUser(user);
+          setLocalModel(ai_model);
+        }}
+      />
     );
+  }
 
   return (
     <>
