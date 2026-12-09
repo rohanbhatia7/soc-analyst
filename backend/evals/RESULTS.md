@@ -36,7 +36,7 @@ revised judge on new labeled cases and measure its false accepts and false
 rejects. This baseline covers only two short logs and uses the same local model
 for generation and judging.
 
-See the [README](../../README.md#evaluate-ai-output) for the reproduction command.
+See the [README](../../README.md#offline-ai-evaluation) for the reproduction command.
 
 ## Qwen 3.5 4B comparison
 

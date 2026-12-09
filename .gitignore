@@ -10,3 +10,4 @@ uploads/
 playwright-report/
 test-results/
 .ruff_cache/
+.env.hosted

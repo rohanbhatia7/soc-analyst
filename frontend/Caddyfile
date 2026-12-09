@@ -1,0 +1,14 @@
+{$HOSTED_DOMAIN} {
+	handle /api/* {
+		# Leave room for multipart metadata above the app's 10 MiB file limit.
+		request_body {
+			max_size 12MiB
+		}
+		reverse_proxy api:8000
+	}
+
+	handle {
+		root * /srv
+		file_server
+	}
+}

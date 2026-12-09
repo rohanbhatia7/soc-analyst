@@ -1,0 +1,29 @@
+services:
+  db:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a new hosted database password}
+    restart: unless-stopped
+  api:
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set the hosted database URL}
+      APP_ORIGIN: https://${HOSTED_DOMAIN:?Set the hosted DNS name}
+      COOKIE_SECURE: "true"
+      DEMO_EMAIL: ${DEMO_EMAIL:?Set a hosted account email}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:?Set a new hosted account password}
+      LOCAL_AI_MODEL: qwen3:1.7b
+    restart: unless-stopped
+  web:
+    build:
+      dockerfile: Dockerfile.hosted
+    ports: !override
+      - "80:80"
+      - "443:443"
+    environment:
+      HOSTED_DOMAIN: ${HOSTED_DOMAIN:?Set the hosted DNS name}
+    volumes:
+      - caddy_data:/data
+    restart: unless-stopped
+  ollama:
+    restart: unless-stopped
+volumes:
+  caddy_data:

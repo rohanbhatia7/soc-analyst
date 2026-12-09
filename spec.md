@@ -1,14 +1,13 @@
 # SOC Analyst — Functional Prototype Specification
 
 Status: Build specification for the initial prototype.
-Source: `Tenex Engineering Take Home Test.pdf`.
 
 ## 1. Objective and scope
 
 Build an authenticated web application where a SOC analyst uploads a log file,
 reviews an activity timeline and suspicious findings, and inspects the original
-events supporting each finding. Target the assessment's 6–8 hour scope. Prioritize
-a working, explainable application over production infrastructure.
+events supporting each finding. The initial scope is a local application with
+explainable findings.
 
 Terminology:
 
@@ -30,21 +29,10 @@ Terminology:
 | Analysis | Deterministic rules followed by an LLM assessment and summary |
 | Local setup | Docker Compose |
 
-Use these defaults for implementation. Select an AI provider/model through
-environment configuration and document the actual integration. No password reset, roles, live ingestion, multi-format parsing, chat, distributed job
-queue, audit/version tracking, automated remediation, or cross-file correlation.
-Deployment is optional after the local application works. Limit product features
-to the assessment requirements and bonuses; implementation details should only
-support those workflows.
-
-### Assessment deliverables
-
-- Source repository with local setup instructions and AI approach in README.
-- Example logs: benign, suspicious, and partially malformed.
-- A recording walking through the application.
-- Bonus: anomalous events highlighted with explanations and confidence scores.
-- Optional bonus: deployed application with a live URL.
-- Share the repository with the recipient in the assessment when requested.
+The initial version supports local investigations of uploaded logs. Account
+recovery, roles, live ingestion, additional log formats, chat, distributed
+processing, audit history, remediation, and correlation across investigations
+are outside its scope.
 
 ## 2. Functional requirements
 
@@ -130,9 +118,7 @@ support those workflows.
   Missing AI configuration skips AI; provider/validation failure reports an error.
   Neither prevents browsing parsed events and rule findings.
 
-### Anomaly detection bonus coverage
-
-The initial release includes all parts of the anomaly detection bonus:
+### Anomaly detection behavior
 
 - **Detect unusual patterns:** deterministic rules identify request bursts, path
   scanning, and sensitive-path probes in uploaded events.
@@ -151,15 +137,15 @@ The initial release includes all parts of the anomaly detection bonus:
   text rendering. Keep uploads private and secrets in environment variables.
   Configure a same-origin frontend/API and validate Origin on POST requests.
 - **Bounded work:** enforce upload/line/model limits and paginate lists. Design
-  for a single analyst using small assessment files, not sustained concurrent load.
+  for one analyst inspecting a log file at a time.
 - **Data integrity:** commit parsing and rule results together; commit AI output
   separately. Never expose partially inserted event batches. Preserve completed
   investigations across application restarts.
 - **Usability:** responsive desktop/mobile layout, labeled inputs, keyboard access,
   visible focus, explicit UTC times, and clear error messages.
 - **Maintainability:** separate parser, rules, AI client, database models, and API
-  handlers. Keep the implementation small enough to explain in an interview.
-- **Local operation:** document Docker Compose startup, schema setup, demo login,
+  handlers so each stage can be reviewed and tested on its own.
+- **Local operation:** document Docker Compose startup, schema setup, account creation,
   environment variables, tests, and database/upload reset. No cloud account is
   required for parsing and deterministic findings.
 
@@ -541,10 +527,10 @@ Use focused tests that protect the workflow, not an exhaustive production suite:
 - Manual UI check: upload, timeline selection, finding-to-evidence navigation,
   escaped raw text, mobile layout, and useful empty/error/loading states.
 
-README must include local setup, demo credentials, AI configuration/data flow,
+README must include local setup, account creation, AI configuration/data flow,
 rule thresholds and confidence meaning, limits, tests, and known prototype
 tradeoffs (in-process work, no rate limiting, no automatic retries, sampled AI
-context). The recording demonstrates one complete investigation and an error case.
+context).
 
 ## 8. Implementation order
 
@@ -552,8 +538,6 @@ context). The recording demonstrates one complete investigation and an error cas
 2. Upload -> parsing -> persisted events -> investigation list and event table.
 3. Rule findings, evidence navigation, sample files, and focused tests.
 4. AI assessment with validation and graceful failure.
-5. Timeline, responsive/error states, README, and walkthrough recording.
-6. Optional deployment if time remains.
+5. Timeline, responsive layout, error states, and local setup documentation.
 
-Commit working milestones. Avoid adding features or infrastructure beyond this
-spec unless needed to complete the assessment workflow.
+The initial version prioritizes the upload-to-investigation workflow.

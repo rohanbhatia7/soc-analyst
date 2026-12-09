@@ -1,8 +1,13 @@
 # SOC Analyst
 
-A Tenex assessment prototype for investigating NGINX access logs. Upload a log
-to browse an activity timeline and inspect rule findings. An optional local AI model can add
+An application for investigating NGINX access logs. Upload a log to browse an
+activity timeline and inspect rule findings. An optional local AI model can add
 a summary and evidence-linked findings. See [spec.md](spec.md) for the full design.
+
+## Live demo
+
+[Open SOC Analyst](https://35-230-117-96.sslip.io). Create an app account and
+upload one of the bundled synthetic samples.
 
 ## Quick start
 
@@ -26,6 +31,18 @@ several gigabytes, including the local AI model. Wait for the ready message.
 
 Use `docker compose --profile ai down` to stop the app. Your investigations and
 downloaded model are kept. Run `./start.sh` to start it again.
+
+To run a hosted HTTPS preview, see the [deployment guide](deploy/README.md).
+
+## Why NGINX combined logs
+
+We chose one standard format to keep parsing predictable and focus on the
+investigation workflow. Each request fits on one line, and timestamps, source IPs, request
+paths, response statuses, and response sizes give us enough evidence to build a
+timeline and explain findings such as request bursts or repeated server errors.
+Analysts can trace each finding back to the original lines. Access logs show
+what the server recorded about a request, so establishing the cause of an error
+or confirming a compromise may require other logs.
 
 ## Anomaly detection
 
@@ -55,18 +72,26 @@ Use authentication or service logs to investigate the cause of 401s and 5xxs.
 
 ## How AI assessment works
 
-Ollama runs in Compose with cloud features disabled and no published port.
+Local startup and the hosted demo both run `qwen3:1.7b` through Ollama on
+the machine hosting the app. Startup downloads the model automatically. Ollama
+runs with cloud features disabled and no published port. Every upload gets
+deterministic rule findings. The AI assessment runs when selected for that upload.
+
 The model receives aggregate counts, up to 50 rule summaries, and at most 200
 normalized events, capped at 64 KiB. Rule-linked events are sampled first. The
 payload uses client labels in place of IP addresses and omits raw lines, query
 strings, and user agents.
 
-The app validates the structured response and checks that cited events were
-included in the sample. An unavailable model, a failed response, or a 60-second
-timeout leaves rule findings available. The investigation view labels AI
-interpretations. Check model claims against the linked events and computed counts.
+The app validates the structured response and checks that cited events appear
+in the model's input. The investigation view labels AI interpretations and links
+to evidence so analysts can verify the claims against the events and computed
+counts. An unavailable model, a failed response, or a 60-second timeout leaves
+rule findings available.
 
-## Evaluate AI output
+## Offline AI evaluation
+
+The judge is a separate benchmark that runs against bundled synthetic examples.
+The live upload workflow runs the assessment model with citation validation.
 
 With the app running, evaluate the same local model as a judge against 16
 labeled claims about the bundled synthetic logs:
@@ -81,10 +106,10 @@ docker compose run --rm --no-deps \
 The runner compares citation validation with the judge and with both checks
 together. It reports how often unsupported claims pass and how often supported
 claims are rejected. Add `--generate` to also print fresh app assessments for
-manual review. The judge runs as a separate local command and only reads the
-bundled examples. Uploads use the assessment model directly. The benchmark keeps
-its original 30-second budget so results remain comparable.
-See [the baseline results](backend/evals/RESULTS.md) for what the judge missed.
+manual review. The benchmark keeps its original 30-second budget so results
+remain comparable. On the separate 12-claim comparison, the 4B judge matched
+12 reference verdicts and the 1.7B judge matched four. See the
+[evaluation results](backend/evals/RESULTS.md) for the cases, latency, and misses.
 
 To compare the two models on the separate comparison set, download the 4B
 model and run both models on the same cases:
